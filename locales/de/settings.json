@@ -134,7 +134,13 @@
     "synced": "Synchronisierung abgeschlossen",
     "advanced": "Erweitert",
     "relay": "Relay",
-    "relay_help": "Wird verwendet, wenn Computer sich nicht direkt verbinden können. Leer lassen, um nur im selben Netzwerk zu synchronisieren."
+    "relay_help": "Wird verwendet, wenn Computer sich nicht direkt verbinden können. Leer lassen, um nur im selben Netzwerk zu synchronisieren.",
+    "nearby": "Computer in der Nähe",
+    "nearby_scanning": "Suche nach Posthaste in diesem Netzwerk… Öffne Einstellungen → Geräte auf deinem anderen Computer.",
+    "confirm_title": "Mit {name} koppeln?",
+    "confirm_text": "Prüfe vor dem Bestätigen, dass beide Computer denselben Code anzeigen.",
+    "confirm_action": "Bestätigen",
+    "confirm_waiting": "Warte auf Bestätigung von {name}…"
   },
   "updates": {
     "heading": "Updates",

@@ -669,6 +669,8 @@ export async function open({
           device_id: store.sync.device_id,
           devices: store.sync.devices,
           last_error: store.sync.last_error,
+          nearby: store.sync.nearby ?? [],
+          pending_pair: store.sync.pending_pair ?? null,
         }),
         sync_set_enabled: ({ on }) => {
           store.sync.enabled = on;
@@ -680,6 +682,8 @@ export async function open({
             device_id: store.sync.device_id,
             devices: store.sync.devices,
             last_error: store.sync.last_error,
+            nearby: store.sync.nearby ?? [],
+            pending_pair: store.sync.pending_pair ?? null,
           };
         },
         sync_pair_offer: () => store.sync.offer,
@@ -707,6 +711,48 @@ export async function open({
         sync_forget: ({ id }) => {
           store.sync.devices = store.sync.devices.filter((d) => d.id !== id);
           mock.emit("sync-changed");
+          return null;
+        },
+        sync_discover_set: ({ active }) => {
+          store.sync.discovering = Boolean(active);
+          return null;
+        },
+        sync_pair_nearby: ({ device_id }) => {
+          const peer = (store.sync.nearby ?? []).find((d) => d.id === device_id);
+          if (!peer) {
+            return Promise.reject({
+              code: "sync_pair",
+              message: "That computer is no longer visible nearby.",
+            });
+          }
+          store.sync.pending_pair = {
+            id: "pair-1",
+            device_id: peer.id,
+            name: peer.name,
+            code: "482 910",
+            incoming: false,
+            confirmed: false,
+          };
+          mock.emit("sync-changed");
+          return null;
+        },
+        sync_pair_respond: ({ id, accept }) => {
+          const pending = store.sync.pending_pair;
+          if (pending && pending.id === id) {
+            if (accept) {
+              store.sync.devices.push({
+                id: pending.device_id,
+                name: pending.name,
+                last_sync_at: Date.now(),
+                online: true,
+              });
+              store.sync.nearby = (store.sync.nearby ?? []).filter(
+                (d) => d.id !== pending.device_id,
+              );
+            }
+            store.sync.pending_pair = null;
+            mock.emit("sync-changed");
+          }
           return null;
         },
         steps_add: ({ noteId, after, lines }) => {

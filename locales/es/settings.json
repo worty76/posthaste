@@ -134,7 +134,13 @@
     "synced": "Sincronización completa",
     "advanced": "Avanzado",
     "relay": "Servidor de relevo",
-    "relay_help": "Se usa cuando las computadoras no pueden conectarse directamente. Déjalo vacío para sincronizar solo en la misma red."
+    "relay_help": "Se usa cuando las computadoras no pueden conectarse directamente. Déjalo vacío para sincronizar solo en la misma red.",
+    "nearby": "Computadoras cercanas",
+    "nearby_scanning": "Buscando Posthaste en esta red… Abre Ajustes → Dispositivos en tu otra computadora.",
+    "confirm_title": "¿Vincular con {name}?",
+    "confirm_text": "Comprueba que ambas computadoras muestren el mismo código antes de confirmar.",
+    "confirm_action": "Confirmar",
+    "confirm_waiting": "Esperando que {name} confirme…"
   },
   "updates": {
     "heading": "Actualizaciones",

@@ -147,6 +147,22 @@
   gap: var(--s-1);
   min-width: 0;
 }
+.devices__sas {
+  margin: var(--s-3) 0 var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--t-title);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-align: center;
+}
+.devices__sas-wait {
+  text-align: center;
+}
 .devices__advanced {
   padding-top: var(--s-2);
 }

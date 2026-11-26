@@ -130,7 +130,13 @@
     "synced": "동기화 완료",
     "advanced": "고급",
     "relay": "릴레이 서버",
-    "relay_help": "컴퓨터끼리 직접 연결할 수 없을 때 사용합니다. 같은 네트워크에서만 동기화하려면 비워 두세요."
+    "relay_help": "컴퓨터끼리 직접 연결할 수 없을 때 사용합니다. 같은 네트워크에서만 동기화하려면 비워 두세요.",
+    "nearby": "근처 컴퓨터",
+    "nearby_scanning": "이 네트워크에서 Posthaste를 찾는 중… 다른 컴퓨터에서 설정 → 기기를 여세요.",
+    "confirm_title": "{name}와(과) 연결할까요?",
+    "confirm_text": "확인하기 전에 두 컴퓨터에 같은 코드가 표시되는지 확인하세요.",
+    "confirm_action": "확인",
+    "confirm_waiting": "{name}에서 확인하기를 기다리는 중…"
   },
   "updates": {
     "heading": "업데이트",

@@ -222,6 +222,9 @@ pub fn run() {
             commands::sync_pair_join,
             commands::sync_now,
             commands::sync_forget,
+            commands::sync_discover_set,
+            commands::sync_pair_nearby,
+            commands::sync_pair_respond,
         ]))
         .setup(|app| {
             let handle = app.handle().clone();

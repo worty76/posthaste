@@ -504,4 +504,46 @@ describe("looks", () => {
     assert.deepEqual(w.errors, []);
     await w.close();
   });
+
+  it("discovers nearby computers and pairs with a 6-digit confirmation code", async () => {
+    const w = await settings();
+    await w.tab("Devices");
+    const devices = w.page.locator('section[aria-labelledby="s-devices"]');
+
+    // Enabling sync starts LAN discovery automatically.
+    await devices.getByRole("switch", { name: "Sync with my other computers" }).click();
+    await eventually(
+      async () => (await w.calls("sync_discover_set")).at(-1)?.args.active,
+      (on) => on === true,
+      "sync_discover_set(true)",
+    );
+    await text(devices, "Looking for Posthaste on this network");
+
+    // A discovered computer appears with a one-click Pair button.
+    await w.page.evaluate(() => {
+      window.__mock.store.sync.nearby = [{ id: "lan-1", name: "Office Mac" }];
+      window.__mock.emit("sync-changed");
+    });
+    await text(devices, "Office Mac");
+    const nearbyItem = devices.locator(".devices__item", { hasText: "Office Mac" });
+    await nearbyItem.getByRole("button", { name: "Pair", exact: true }).click();
+    await eventually(
+      async () => (await w.calls("sync_pair_nearby")).at(-1)?.args.device_id,
+      (id) => id === "lan-1",
+      "sync_pair_nearby called",
+    );
+
+    // The 6-digit confirmation dialog opens and confirming pairs the device.
+    const dialog = w.page.getByRole("dialog", { name: "Pair with Office Mac?" });
+    await text(dialog.locator(".devices__sas"), "482 910");
+    await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+    await eventually(
+      async () => (await w.calls("sync_pair_respond")).at(-1)?.args,
+      (a) => a?.id === "pair-1" && a?.accept === true,
+      "sync_pair_respond(true)",
+    );
+    await text(devices, "Last synced");
+    assert.deepEqual(w.errors, []);
+    await w.close();
+  });
 });
