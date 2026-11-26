@@ -30,6 +30,30 @@ struct ShortcutsPaused {
 }
 
 /// Temporarily pauses or resumes OS global shortcuts while recording one in Settings.
+#[derive(Serialize)]
+struct FeedbackOpen<'a> {
+    kind: posthaste_model::FeedbackKind,
+    title: &'a str,
+    details: &'a str,
+}
+
+/// Opens a pre-filled GitHub issue in the user's system browser.
+pub async fn feedback_open(
+    kind: posthaste_model::FeedbackKind,
+    title: &str,
+    details: &str,
+) -> Response<()> {
+    invoke(
+        "feedback_open",
+        &FeedbackOpen {
+            kind,
+            title,
+            details,
+        },
+    )
+    .await
+}
+
 pub async fn shortcuts_set_paused(paused: bool) -> Response<()> {
     invoke("shortcuts_set_paused", &ShortcutsPaused { paused }).await
 }

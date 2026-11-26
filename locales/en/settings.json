@@ -144,5 +144,21 @@
     "check": "Check for updates",
     "ready": "Posthaste {version} is ready to install.",
     "latest": "You're on the latest version."
+  },
+  "feedback": {
+    "button": "Feedback…",
+    "title": "Send feedback",
+    "kind": "Feedback kind",
+    "bug": "Bug",
+    "improvement": "Improvement",
+    "feature": "Feature idea",
+    "subject": "Summary",
+    "subject_placeholder": "Short description of the bug or idea",
+    "details": "Details",
+    "details_placeholder": "Steps to reproduce, or what you'd like to see…",
+    "meta_note": "Includes only version & OS (no notes):",
+    "copy": "Copy report",
+    "copied": "Copied report",
+    "open_github": "Open on GitHub"
   }
 }

@@ -144,5 +144,21 @@
     "check": "Nach Updates suchen",
     "ready": "Posthaste {version} ist bereit zur Installation.",
     "latest": "Du verwendest die neueste Version."
+  },
+  "feedback": {
+    "button": "Feedback…",
+    "title": "Feedback senden",
+    "kind": "Art des Feedbacks",
+    "bug": "Fehler",
+    "improvement": "Verbesserung",
+    "feature": "Funktionsidee",
+    "subject": "Kurzbeschreibung",
+    "subject_placeholder": "Kurze Beschreibung des Fehlers oder der Idee",
+    "details": "Details",
+    "details_placeholder": "Schritte zum Nachstellen oder was du dir wünschst…",
+    "meta_note": "Enthält nur Version & System (keine Notizen):",
+    "copy": "Bericht kopieren",
+    "copied": "Bericht kopiert",
+    "open_github": "Auf GitHub öffnen"
   }
 }

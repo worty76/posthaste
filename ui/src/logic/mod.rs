@@ -5,6 +5,7 @@ pub mod attachments;
 pub mod capture;
 pub mod dates;
 pub mod details;
+pub mod feedback;
 pub mod inbox;
 pub mod look;
 pub mod palette;

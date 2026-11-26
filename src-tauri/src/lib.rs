@@ -179,6 +179,7 @@ pub fn run() {
             commands::attachment_remove,
             commands::settings_get,
             commands::settings_update,
+            commands::feedback_open,
             commands::shortcuts_set_paused,
             commands::data_info,
             commands::data_reveal,

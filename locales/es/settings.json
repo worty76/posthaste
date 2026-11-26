@@ -144,5 +144,21 @@
     "check": "Buscar actualizaciones",
     "ready": "Posthaste {version} está listo para instalarse.",
     "latest": "Tienes la versión más reciente."
+  },
+  "feedback": {
+    "button": "Comentarios…",
+    "title": "Enviar comentarios",
+    "kind": "Tipo de comentario",
+    "bug": "Error",
+    "improvement": "Mejora",
+    "feature": "Nueva función",
+    "subject": "Resumen",
+    "subject_placeholder": "Descripción breve del error o idea",
+    "details": "Detalles",
+    "details_placeholder": "Pasos para reproducirlo o lo que te gustaría ver…",
+    "meta_note": "Incluye solo versión y sistema (sin notas):",
+    "copy": "Copiar reporte",
+    "copied": "Reporte copiado",
+    "open_github": "Abrir en GitHub"
   }
 }

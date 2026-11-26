@@ -62,6 +62,31 @@ describe("settings", () => {
     await w.close();
   });
 
+  it("opens the Feedback dialog from the Settings corner and submits to GitHub", async () => {
+    const w = await settings();
+    await w.page.getByRole("button", { name: "Feedback…" }).click();
+    const dialog = w.page.getByRole("dialog", { name: "Send feedback" });
+    await eventually(
+      () => dialog.count(),
+      (n) => n === 1,
+      "feedback dialog to open",
+    );
+    await dialog.getByRole("radio", { name: "Feature idea" }).click();
+    await dialog.getByLabel("Summary").fill("Add keyboard focus indicator");
+    await dialog.getByLabel("Details").fill("Would make navigation clearer.");
+    await dialog.getByRole("button", { name: "Open on GitHub" }).click();
+    await eventually(
+      async () => (await w.calls("feedback_open")).length,
+      (n) => n === 1,
+      "feedback_open to be called",
+    );
+    const args = (await w.calls("feedback_open"))[0].args;
+    assert.equal(args.kind, "feature");
+    assert.equal(args.title, "Add keyboard focus indicator");
+    assert.equal(args.details, "Would make navigation clearer.");
+    await w.close();
+  });
+
   it("keeps Settings mounted without reloading when a setting changes", async () => {
     const w = await settings();
     await w.page.evaluate(() => {

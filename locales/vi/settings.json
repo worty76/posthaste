@@ -140,5 +140,21 @@
     "check": "Kiểm tra cập nhật",
     "ready": "Posthaste {version} đã sẵn sàng để cài.",
     "latest": "Bạn đang dùng phiên bản mới nhất."
+  },
+  "feedback": {
+    "button": "Góp ý…",
+    "title": "Gửi góp ý",
+    "kind": "Loại góp ý",
+    "bug": "Lỗi",
+    "improvement": "Cải thiện",
+    "feature": "Đề xuất tính năng",
+    "subject": "Tóm tắt",
+    "subject_placeholder": "Mô tả ngắn lỗi hoặc ý tưởng",
+    "details": "Chi tiết",
+    "details_placeholder": "Các bước tái hiện hoặc điều bạn muốn thấy…",
+    "meta_note": "Chỉ kèm phiên bản & hệ điều hành (không kèm ghi chú):",
+    "copy": "Sao chép báo cáo",
+    "copied": "Đã sao chép báo cáo",
+    "open_github": "Mở trên GitHub"
   }
 }

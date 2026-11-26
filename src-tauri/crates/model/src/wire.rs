@@ -189,3 +189,13 @@ pub struct SyncStatus {
     pub devices: Vec<SyncDevice>,
     pub last_error: Option<String>,
 }
+
+/// Kind of user feedback opened from Settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedbackKind {
+    #[default]
+    Bug,
+    Improvement,
+    Feature,
+}

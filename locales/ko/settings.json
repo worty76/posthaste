@@ -140,5 +140,21 @@
     "check": "업데이트 확인",
     "ready": "Posthaste {version} 버전을 설치할 준비가 되었습니다.",
     "latest": "최신 버전을 사용 중입니다."
+  },
+  "feedback": {
+    "button": "피드백…",
+    "title": "피드백 보내기",
+    "kind": "피드백 유형",
+    "bug": "버그",
+    "improvement": "개선",
+    "feature": "기능 제안",
+    "subject": "요약",
+    "subject_placeholder": "버그나 아이디어에 대한 간단한 설명",
+    "details": "세부 내용",
+    "details_placeholder": "재현 방법이나 원하시는 기능을 적어주세요…",
+    "meta_note": "버전과 OS 정보만 포함됩니다 (노트 내용 제외):",
+    "copy": "리포트 복사",
+    "copied": "리포트를 복사했습니다",
+    "open_github": "GitHub에서 열기"
   }
 }
