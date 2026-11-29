@@ -51,3 +51,31 @@ pub async fn sync_forget(
 ) -> AppResult<()> {
     sync.forget(&app, &id).await
 }
+
+#[tauri::command]
+pub async fn sync_discover_set(
+    app: AppHandle,
+    sync: State<'_, crate::sync::SyncService>,
+    active: bool,
+) -> AppResult<()> {
+    sync.set_discovery(&app, active).await
+}
+
+#[tauri::command]
+pub async fn sync_pair_nearby(
+    app: AppHandle,
+    sync: State<'_, crate::sync::SyncService>,
+    device_id: String,
+) -> AppResult<()> {
+    sync.pair_nearby(&app, &device_id).await
+}
+
+#[tauri::command]
+pub async fn sync_pair_respond(
+    app: AppHandle,
+    sync: State<'_, crate::sync::SyncService>,
+    id: String,
+    accept: bool,
+) -> AppResult<()> {
+    sync.respond_pair(&app, &id, accept).await
+}

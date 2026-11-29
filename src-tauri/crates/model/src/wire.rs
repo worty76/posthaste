@@ -181,6 +181,25 @@ pub struct SyncDevice {
     pub online: bool,
 }
 
+/// One unpaired Posthaste computer discovered on the local network.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NearbyDevice {
+    pub id: String,
+    pub name: String,
+}
+
+/// An in-progress nearby pairing waiting for both computers to confirm the
+/// 6-digit verification code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingPair {
+    pub id: String,
+    pub device_id: String,
+    pub name: String,
+    pub code: String,
+    pub incoming: bool,
+    pub confirmed: bool,
+}
+
 /// Current state of peer-to-peer device sync, returned by `sync_status`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncStatus {
@@ -188,4 +207,18 @@ pub struct SyncStatus {
     pub device_id: Option<String>,
     pub devices: Vec<SyncDevice>,
     pub last_error: Option<String>,
+    #[serde(default)]
+    pub nearby: Vec<NearbyDevice>,
+    #[serde(default)]
+    pub pending_pair: Option<PendingPair>,
+}
+
+/// Kind of user feedback opened from Settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedbackKind {
+    #[default]
+    Bug,
+    Improvement,
+    Feature,
 }

@@ -130,7 +130,13 @@
     "synced": "Đã đồng bộ xong",
     "advanced": "Nâng cao",
     "relay": "Máy chủ trung chuyển",
-    "relay_help": "Dùng khi hai máy không thể kết nối trực tiếp. Để trống nếu chỉ đồng bộ trong cùng mạng nội bộ."
+    "relay_help": "Dùng khi hai máy không thể kết nối trực tiếp. Để trống nếu chỉ đồng bộ trong cùng mạng nội bộ.",
+    "nearby": "Máy tính ở gần",
+    "nearby_scanning": "Đang tìm Posthaste trong mạng này… Hãy mở Cài đặt → Thiết bị trên máy tính kia.",
+    "confirm_title": "Ghép nối với {name}?",
+    "confirm_text": "Kiểm tra xem cả hai máy tính có hiển thị cùng một mã trước khi xác nhận.",
+    "confirm_action": "Xác nhận",
+    "confirm_waiting": "Đang chờ {name} xác nhận…"
   },
   "updates": {
     "heading": "Cập nhật",
@@ -140,5 +146,21 @@
     "check": "Kiểm tra cập nhật",
     "ready": "Posthaste {version} đã sẵn sàng để cài.",
     "latest": "Bạn đang dùng phiên bản mới nhất."
+  },
+  "feedback": {
+    "button": "Góp ý…",
+    "title": "Gửi góp ý",
+    "kind": "Loại góp ý",
+    "bug": "Lỗi",
+    "improvement": "Cải thiện",
+    "feature": "Đề xuất tính năng",
+    "subject": "Tóm tắt",
+    "subject_placeholder": "Mô tả ngắn lỗi hoặc ý tưởng",
+    "details": "Chi tiết",
+    "details_placeholder": "Các bước tái hiện hoặc điều bạn muốn thấy…",
+    "meta_note": "Chỉ kèm phiên bản & hệ điều hành (không kèm ghi chú):",
+    "copy": "Sao chép báo cáo",
+    "copied": "Đã sao chép báo cáo",
+    "open_github": "Mở trên GitHub"
   }
 }

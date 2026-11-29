@@ -5,6 +5,8 @@
 //! (same-network only).
 
 pub mod conn;
+pub mod discover;
+pub mod pair_proto;
 pub mod pairing;
 
 use std::future::Future;
@@ -17,10 +19,18 @@ use iroh::{
 };
 
 pub use conn::Stream;
+pub use discover::{DiscoveredPeer, PeerTable};
+pub use pair_proto::{PairHandshake, PairMsg, PairStream, PAIR_ALPN};
 pub use pairing::{ActiveOffer, PairingOffer, OFFER_TTL_MS, PAIR_PREFIX};
 
 pub const ALPN: &[u8] = b"posthaste/sync/1";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// An accepted incoming QUIC stream, routed by ALPN.
+pub enum Incoming {
+    Sync(Stream),
+    Pair(PairStream),
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum NetError {
@@ -77,7 +87,7 @@ impl Net {
         let endpoint = Endpoint::builder(presets::Minimal)
             .relay_mode(relay_mode)
             .secret_key(key)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![ALPN.to_vec(), PAIR_ALPN.to_vec()])
             .bind()
             .await
             .map_err(|e| NetError::Bind(e.to_string()))?;
@@ -151,9 +161,25 @@ impl Net {
         run(stream).await
     }
 
-    /// Accepts the next incoming connection on `ALPN`, returning `None` once
-    /// the endpoint is closed.
-    pub async fn accept(&self) -> Option<Result<Stream, NetError>> {
+    /// Dials `peer` on `PAIR_ALPN` and opens a bidirectional interactive pairing stream.
+    pub async fn connect_pair(&self, peer: &PeerInfo) -> Result<PairStream, NetError> {
+        let addr = build_endpoint_addr(peer, None)?;
+        let conn = tokio::time::timeout(CONNECT_TIMEOUT, self.endpoint.connect(addr, PAIR_ALPN))
+            .await
+            .map_err(|_| NetError::Connect("connection timed out".into()))?
+            .map_err(|e| NetError::Connect(e.to_string()))?;
+
+        let remote_id = conn.remote_id().to_string();
+        let (send, recv) = conn
+            .open_bi()
+            .await
+            .map_err(|e| NetError::Io(e.to_string()))?;
+        Ok(PairStream::new(remote_id, conn, send, recv))
+    }
+
+    /// Accepts the next incoming connection on either `ALPN` or `PAIR_ALPN`,
+    /// returning `None` once the endpoint is closed.
+    pub async fn accept_any(&self) -> Option<Result<Incoming, NetError>> {
         let incoming = self.endpoint.accept().await?;
         let connecting = match incoming.accept() {
             Ok(c) => c,
@@ -163,12 +189,33 @@ impl Net {
             Ok(c) => c,
             Err(e) => return Some(Err(NetError::Connect(e.to_string()))),
         };
+        let alpn = conn.alpn().to_vec();
         let remote_id = conn.remote_id().to_string();
         let (send, recv) = match conn.accept_bi().await {
             Ok(pair) => pair,
             Err(e) => return Some(Err(NetError::Io(e.to_string()))),
         };
-        Some(Ok(Stream::new(remote_id, conn, send, recv)))
+        if alpn == PAIR_ALPN {
+            Some(Ok(Incoming::Pair(PairStream::new(
+                remote_id, conn, send, recv,
+            ))))
+        } else {
+            Some(Ok(Incoming::Sync(Stream::new(remote_id, conn, send, recv))))
+        }
+    }
+
+    /// Accepts the next incoming connection on `ALPN`, returning `None` once
+    /// the endpoint is closed.
+    pub async fn accept(&self) -> Option<Result<Stream, NetError>> {
+        loop {
+            match self.accept_any().await? {
+                Ok(Incoming::Sync(s)) => return Some(Ok(s)),
+                Ok(Incoming::Pair(p)) => {
+                    p.finish_and_close().await;
+                }
+                Err(e) => return Some(Err(e)),
+            }
+        }
     }
 
     /// Closes the endpoint and stops listening for incoming connections.
@@ -383,5 +430,51 @@ mod tests {
             db_b_arc.lock().unwrap().get_note(&na.id).unwrap().content,
             "from A over iroh"
         );
+    }
+
+    #[tokio::test]
+    async fn two_nets_pair_over_localhost_with_matching_sas_code() {
+        let net_a = Net::start([11u8; 32], None).await.unwrap();
+        let net_b = Net::start([22u8; 32], None).await.unwrap();
+        let id_a = net_a.device_id();
+        let id_b = net_b.device_id();
+
+        let net_b_srv = net_b.clone();
+        let id_b_srv = id_b.clone();
+        let server = tokio::spawn(async move {
+            let Incoming::Pair(mut stream) = net_b_srv.accept_any().await.unwrap().unwrap() else {
+                panic!("expected Pair stream");
+            };
+            let hs = stream
+                .handshake(&id_b_srv, "Computer B", &net_b_srv.local_addrs(), [9u8; 16])
+                .await
+                .unwrap();
+            let accepted = stream.exchange_decision(true).await.unwrap();
+            stream.finish_and_close().await;
+            (hs, accepted)
+        });
+
+        let peer_b = PeerInfo {
+            device_id: id_b.clone(),
+            addrs: net_b.local_addrs(),
+            relay_url: None,
+        };
+        let mut client = net_a.connect_pair(&peer_b).await.unwrap();
+        let hs_a = client
+            .handshake(&id_a, "Computer A", &net_a.local_addrs(), [7u8; 16])
+            .await
+            .unwrap();
+        let accepted_a = client.exchange_decision(true).await.unwrap();
+        client.finish_and_close().await;
+
+        let (hs_b, accepted_b) = server.await.unwrap();
+        assert!(accepted_a);
+        assert!(accepted_b);
+        assert_eq!(hs_a.sas_code, hs_b.sas_code);
+        assert_eq!(hs_a.remote_name, "Computer B");
+        assert_eq!(hs_b.remote_name, "Computer A");
+
+        net_a.close().await;
+        net_b.close().await;
     }
 }

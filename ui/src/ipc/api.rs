@@ -30,6 +30,30 @@ struct ShortcutsPaused {
 }
 
 /// Temporarily pauses or resumes OS global shortcuts while recording one in Settings.
+#[derive(Serialize)]
+struct FeedbackOpen<'a> {
+    kind: posthaste_model::FeedbackKind,
+    title: &'a str,
+    details: &'a str,
+}
+
+/// Opens a pre-filled GitHub issue in the user's system browser.
+pub async fn feedback_open(
+    kind: posthaste_model::FeedbackKind,
+    title: &str,
+    details: &str,
+) -> Response<()> {
+    invoke(
+        "feedback_open",
+        &FeedbackOpen {
+            kind,
+            title,
+            details,
+        },
+    )
+    .await
+}
+
 pub async fn shortcuts_set_paused(paused: bool) -> Response<()> {
     invoke("shortcuts_set_paused", &ShortcutsPaused { paused }).await
 }
@@ -778,6 +802,34 @@ pub async fn sync_now() -> Response<()> {
     invoke("sync_now", &NoArgs {}).await
 }
 
+#[derive(Serialize)]
+struct SyncDiscoverSet {
+    active: bool,
+}
+
+#[derive(Serialize)]
+struct SyncPairNearby<'a> {
+    device_id: &'a str,
+}
+
+#[derive(Serialize)]
+struct SyncPairRespond<'a> {
+    id: &'a str,
+    accept: bool,
+}
+
 pub async fn sync_forget(id: &str) -> Response<()> {
     invoke("sync_forget", &ById { id }).await
+}
+
+pub async fn sync_discover_set(active: bool) -> Response<()> {
+    invoke("sync_discover_set", &SyncDiscoverSet { active }).await
+}
+
+pub async fn sync_pair_nearby(device_id: &str) -> Response<()> {
+    invoke("sync_pair_nearby", &SyncPairNearby { device_id }).await
+}
+
+pub async fn sync_pair_respond(id: &str, accept: bool) -> Response<()> {
+    invoke("sync_pair_respond", &SyncPairRespond { id, accept }).await
 }

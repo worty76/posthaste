@@ -62,6 +62,31 @@ describe("settings", () => {
     await w.close();
   });
 
+  it("opens the Feedback dialog from the Settings corner and submits to GitHub", async () => {
+    const w = await settings();
+    await w.page.getByRole("button", { name: "Feedback…" }).click();
+    const dialog = w.page.getByRole("dialog", { name: "Send feedback" });
+    await eventually(
+      () => dialog.count(),
+      (n) => n === 1,
+      "feedback dialog to open",
+    );
+    await dialog.getByRole("radio", { name: "Feature idea" }).click();
+    await dialog.getByLabel("Summary").fill("Add keyboard focus indicator");
+    await dialog.getByLabel("Details").fill("Would make navigation clearer.");
+    await dialog.getByRole("button", { name: "Open on GitHub" }).click();
+    await eventually(
+      async () => (await w.calls("feedback_open")).length,
+      (n) => n === 1,
+      "feedback_open to be called",
+    );
+    const args = (await w.calls("feedback_open"))[0].args;
+    assert.equal(args.kind, "feature");
+    assert.equal(args.title, "Add keyboard focus indicator");
+    assert.equal(args.details, "Would make navigation clearer.");
+    await w.close();
+  });
+
   it("keeps Settings mounted without reloading when a setting changes", async () => {
     const w = await settings();
     await w.page.evaluate(() => {
@@ -476,6 +501,48 @@ describe("looks", () => {
     });
     await text(devices.locator(".devices__list"), "Studio Mac");
     await text(devices.locator(".devices__list"), "Not synced yet");
+    assert.deepEqual(w.errors, []);
+    await w.close();
+  });
+
+  it("discovers nearby computers and pairs with a 6-digit confirmation code", async () => {
+    const w = await settings();
+    await w.tab("Devices");
+    const devices = w.page.locator('section[aria-labelledby="s-devices"]');
+
+    // Enabling sync starts LAN discovery automatically.
+    await devices.getByRole("switch", { name: "Sync with my other computers" }).click();
+    await eventually(
+      async () => (await w.calls("sync_discover_set")).at(-1)?.args.active,
+      (on) => on === true,
+      "sync_discover_set(true)",
+    );
+    await text(devices, "Looking for Posthaste on this network");
+
+    // A discovered computer appears with a one-click Pair button.
+    await w.page.evaluate(() => {
+      window.__mock.store.sync.nearby = [{ id: "lan-1", name: "Office Mac" }];
+      window.__mock.emit("sync-changed");
+    });
+    await text(devices, "Office Mac");
+    const nearbyItem = devices.locator(".devices__item", { hasText: "Office Mac" });
+    await nearbyItem.getByRole("button", { name: "Pair", exact: true }).click();
+    await eventually(
+      async () => (await w.calls("sync_pair_nearby")).at(-1)?.args.device_id,
+      (id) => id === "lan-1",
+      "sync_pair_nearby called",
+    );
+
+    // The 6-digit confirmation dialog opens and confirming pairs the device.
+    const dialog = w.page.getByRole("dialog", { name: "Pair with Office Mac?" });
+    await text(dialog.locator(".devices__sas"), "482 910");
+    await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+    await eventually(
+      async () => (await w.calls("sync_pair_respond")).at(-1)?.args,
+      (a) => a?.id === "pair-1" && a?.accept === true,
+      "sync_pair_respond(true)",
+    );
+    await text(devices, "Last synced");
     assert.deepEqual(w.errors, []);
     await w.close();
   });

@@ -179,6 +179,7 @@ pub fn run() {
             commands::attachment_remove,
             commands::settings_get,
             commands::settings_update,
+            commands::feedback_open,
             commands::shortcuts_set_paused,
             commands::data_info,
             commands::data_reveal,
@@ -221,6 +222,9 @@ pub fn run() {
             commands::sync_pair_join,
             commands::sync_now,
             commands::sync_forget,
+            commands::sync_discover_set,
+            commands::sync_pair_nearby,
+            commands::sync_pair_respond,
         ]))
         .setup(|app| {
             let handle = app.handle().clone();

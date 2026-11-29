@@ -134,7 +134,13 @@
     "synced": "Sync complete",
     "advanced": "Advanced",
     "relay": "Relay",
-    "relay_help": "Used when computers can't connect directly. Leave empty for same-network sync only."
+    "relay_help": "Used when computers can't connect directly. Leave empty for same-network sync only.",
+    "nearby": "Nearby computers",
+    "nearby_scanning": "Looking for Posthaste on this network… Open Settings → Devices on your other computer.",
+    "confirm_title": "Pair with {name}?",
+    "confirm_text": "Check that both computers show the same code before confirming.",
+    "confirm_action": "Confirm",
+    "confirm_waiting": "Waiting for {name} to confirm…"
   },
   "updates": {
     "heading": "Updates",
@@ -144,5 +150,21 @@
     "check": "Check for updates",
     "ready": "Posthaste {version} is ready to install.",
     "latest": "You're on the latest version."
+  },
+  "feedback": {
+    "button": "Feedback…",
+    "title": "Send feedback",
+    "kind": "Feedback kind",
+    "bug": "Bug",
+    "improvement": "Improvement",
+    "feature": "Feature idea",
+    "subject": "Summary",
+    "subject_placeholder": "Short description of the bug or idea",
+    "details": "Details",
+    "details_placeholder": "Steps to reproduce, or what you'd like to see…",
+    "meta_note": "Includes only version & OS (no notes):",
+    "copy": "Copy report",
+    "copied": "Copied report",
+    "open_github": "Open on GitHub"
   }
 }

@@ -6,6 +6,7 @@ mod ai;
 mod appearance;
 mod data;
 mod devices;
+mod feedback;
 mod look_editor;
 mod shortcut_recorder;
 
@@ -134,7 +135,8 @@ pub(super) fn SettingsView(
     };
     let os = info.os;
     let tab = RwSignal::new(Tab::General);
-    let version = StoredValue::new(info.version);
+    let feedback_open = RwSignal::new(false);
+    let version = StoredValue::new(info.version.clone());
     let minimized_help = if info.tray_available {
         key::SETTINGS_GENERAL_MINIMIZED_HELP
     } else {
@@ -145,6 +147,7 @@ pub(super) fn SettingsView(
     } else {
         key::SETTINGS_CAPTURE_POSITION_HELP
     };
+    let info = StoredValue::new(info);
     let shortcut = move |read: fn(&posthaste_model::ShortcutReport) -> &ShortcutStatus| {
         Signal::derive(move || {
             settings.shortcuts.with(|report| {
@@ -164,42 +167,51 @@ pub(super) fn SettingsView(
 
     view! {
         <div class="settings">
-            <div
-                class="settings__tabs"
-                role="tablist"
-                aria-label=i18n.text(key::SETTINGS_TABS_LABEL)
-            >
-                {Tab::ALL
-                    .into_iter()
-                    .map(|item| {
-                        let active = move || tab.get() == item;
-                        view! {
-                            <button
-                                type="button"
-                                role="tab"
-                                class="settings__tab"
-                                aria-selected=move || active().to_string()
-                                tabindex=move || if active() { "0" } else { "-1" }
-                                on:click=move |_| tab.set(item)
-                                on:keydown=move |event| {
-                                    let next = match event.key().as_str() {
-                                        "ArrowRight" => Some(item.step(1)),
-                                        "ArrowLeft" => Some(item.step(-1)),
-                                        "Home" => Some(Tab::ALL[0]),
-                                        "End" => Some(Tab::ALL[Tab::ALL.len() - 1]),
-                                        _ => None,
-                                    };
-                                    if let Some(next) = next {
-                                        event.prevent_default();
-                                        tab.set(next);
+            <div class="settings__bar">
+                <div
+                    class="settings__tabs"
+                    role="tablist"
+                    aria-label=i18n.text(key::SETTINGS_TABS_LABEL)
+                >
+                    {Tab::ALL
+                        .into_iter()
+                        .map(|item| {
+                            let active = move || tab.get() == item;
+                            view! {
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    class="settings__tab"
+                                    aria-selected=move || active().to_string()
+                                    tabindex=move || if active() { "0" } else { "-1" }
+                                    on:click=move |_| tab.set(item)
+                                    on:keydown=move |event| {
+                                        let next = match event.key().as_str() {
+                                            "ArrowRight" => Some(item.step(1)),
+                                            "ArrowLeft" => Some(item.step(-1)),
+                                            "Home" => Some(Tab::ALL[0]),
+                                            "End" => Some(Tab::ALL[Tab::ALL.len() - 1]),
+                                            _ => None,
+                                        };
+                                        if let Some(next) = next {
+                                            event.prevent_default();
+                                            tab.set(next);
+                                        }
                                     }
-                                }
-                            >
-                                {i18n.text(item.label())}
-                            </button>
-                        }
-                    })
-                    .collect_view()}
+                                >
+                                    {i18n.text(item.label())}
+                                </button>
+                            }
+                        })
+                        .collect_view()}
+                </div>
+                <button
+                    type="button"
+                    class="settings__feedback-btn"
+                    on:click=move |_| feedback_open.set(true)
+                >
+                    {i18n.text(key::SETTINGS_FEEDBACK_BUTTON)}
+                </button>
             </div>
 
             <div class="settings__panel" role="tabpanel">
@@ -414,6 +426,11 @@ pub(super) fn SettingsView(
                     .into_any(),
                 }}
             </div>
+            <feedback::FeedbackDialog
+                open=feedback_open
+                context=context
+                info=info.get_value()
+            />
         </div>
     }
 }

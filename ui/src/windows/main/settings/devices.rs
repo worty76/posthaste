@@ -22,6 +22,8 @@ pub(super) fn DevicesSection(context: Context, language: Signal<String>) -> impl
     let join_code = RwSignal::new(String::new());
     let joining = RwSignal::new(false);
     let syncing = RwSignal::new(false);
+    let pairing_nearby = RwSignal::new(None::<String>);
+    let responding_pair = RwSignal::new(false);
     let forget_target = RwSignal::new(None::<SyncDevice>);
     let forgetting = RwSignal::new(false);
 
@@ -172,6 +174,53 @@ pub(super) fn DevicesSection(context: Context, language: Signal<String>) -> impl
     };
 
     let enabled = Signal::derive(move || status.with(|s| s.enabled));
+
+    Effect::new(move || {
+        let on = enabled.get();
+        spawn_local(async move {
+            let _ = api::sync_discover_set(on).await;
+        });
+    });
+
+    on_cleanup(move || {
+        spawn_local(async move {
+            let _ = api::sync_discover_set(false).await;
+        });
+    });
+
+    let on_pair_nearby = move |device_id: String| {
+        pairing_nearby.set(Some(device_id.clone()));
+        spawn_local(async move {
+            match api::sync_pair_nearby(&device_id).await {
+                Ok(()) => refresh(),
+                Err(error) => context.toaster.fail(error),
+            }
+            pairing_nearby.set(None);
+        });
+    };
+
+    let respond_pending = move |accept: bool| {
+        let Some(pending) = status.with_untracked(|s| s.pending_pair.clone()) else {
+            return;
+        };
+        responding_pair.set(true);
+        spawn_local(async move {
+            if let Err(error) = api::sync_pair_respond(&pending.id, accept).await {
+                context.toaster.fail(error);
+            }
+            responding_pair.set(false);
+            refresh();
+        });
+    };
+
+    let pending_open = Signal::derive(move || status.with(|s| s.pending_pair.is_some()));
+    let pending_title = Signal::derive(move || {
+        let name = status
+            .with(|s| s.pending_pair.as_ref().map(|p| p.name.clone()))
+            .unwrap_or_default();
+        i18n.translator()
+            .format(key::SETTINGS_DEVICES_CONFIRM_TITLE, &[("name", &name)])
+    });
     let forget_open = Signal::derive(move || forget_target.with(|t| t.is_some()));
     let forget_title = Signal::derive(move || {
         let name = forget_target
@@ -211,6 +260,49 @@ pub(super) fn DevicesSection(context: Context, language: Signal<String>) -> impl
                         on:blur=move |_| save_device_name()
                     />
                 </Row>
+
+                <div class="row row--stack">
+                    <div class="row__label">{i18n.text(key::SETTINGS_DEVICES_NEARBY)}</div>
+                    {move || {
+                        let nearby = status.with(|s| s.nearby.clone());
+                        if nearby.is_empty() {
+                            view! {
+                                <div class="row__help">
+                                    {i18n.text(key::SETTINGS_DEVICES_NEARBY_SCANNING)}
+                                </div>
+                            }
+                            .into_any()
+                        } else {
+                            view! {
+                                <ul class="devices__list">
+                                    {nearby.into_iter().map(|dev| {
+                                        let id_for_busy = dev.id.clone();
+                                        let id_for_click = dev.id.clone();
+                                        let busy = Signal::derive(move || {
+                                            pairing_nearby.with(|p| p.as_deref() == Some(id_for_busy.as_str()))
+                                        });
+                                        view! {
+                                            <li class="devices__item">
+                                                <div class="devices__meta">
+                                                    <div class="status" data-state="ok">
+                                                        <span class="row__label">{dev.name}</span>
+                                                    </div>
+                                                </div>
+                                                <Button
+                                                    busy=busy
+                                                    on_click=move |()| on_pair_nearby(id_for_click.clone())
+                                                >
+                                                    {i18n.text(key::SETTINGS_DEVICES_PAIR_SUBMIT)}
+                                                </Button>
+                                            </li>
+                                        }
+                                    }).collect_view()}
+                                </ul>
+                            }
+                            .into_any()
+                        }
+                    }}
+                </div>
 
                 <div class="row row--stack">
                     <div class="row__control">
@@ -334,6 +426,42 @@ pub(super) fn DevicesSection(context: Context, language: Signal<String>) -> impl
                     </Row>
                 </details>
             </Show>
+
+            <Dialog
+                open=pending_open
+                title=pending_title
+                on_close=move |()| respond_pending(false)
+                actions=Box::new(move || view! {
+                    <Button on_click=move |()| respond_pending(false)>
+                        {i18n.text(key::COMMON_CANCEL)}
+                    </Button>
+                    <Button
+                        variant=Variant::Primary
+                        busy=responding_pair
+                        disabled=Signal::derive(move || {
+                            status.with(|s| s.pending_pair.as_ref().is_some_and(|p| p.confirmed))
+                        })
+                        on_click=move |()| respond_pending(true)
+                    >
+                        {i18n.text(key::SETTINGS_DEVICES_CONFIRM_ACTION)}
+                    </Button>
+                }.into_any())
+            >
+                <p class="dialog__text">{i18n.text(key::SETTINGS_DEVICES_CONFIRM_TEXT)}</p>
+                <div class="devices__sas" aria-live="polite">
+                    {move || status.with(|s| {
+                        s.pending_pair.as_ref().map(|p| p.code.clone()).unwrap_or_default()
+                    })}
+                </div>
+                {move || status.with(|s| s.pending_pair.clone()).filter(|p| p.confirmed).map(|p| view! {
+                    <p class="row__help devices__sas-wait">
+                        {i18n.translator().format(
+                            key::SETTINGS_DEVICES_CONFIRM_WAITING,
+                            &[("name", &p.name)],
+                        )}
+                    </p>
+                })}
+            </Dialog>
 
             <Dialog
                 open=forget_open

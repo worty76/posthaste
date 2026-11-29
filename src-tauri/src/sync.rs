@@ -11,11 +11,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use posthaste_core::sync::Session;
-use posthaste_core::{now_ms, SyncDevice, SyncStatus, DEFAULT_SYNC_DEVICE_NAME};
+use posthaste_core::{
+    now_ms, NearbyDevice, PendingPair, SyncDevice, SyncStatus, DEFAULT_SYNC_DEVICE_NAME,
+};
+use posthaste_sync_net::discover::run_discovery;
 use posthaste_sync_net::pairing::{hex_decode, hex_encode};
-use posthaste_sync_net::{ActiveOffer, Net, PairingOffer, PeerInfo, Stream, OFFER_TTL_MS};
+use posthaste_sync_net::{
+    ActiveOffer, Incoming, Net, PairMsg, PairStream, PairingOffer, PeerInfo, PeerTable, Stream,
+    OFFER_TTL_MS,
+};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::Notify;
+use tokio::sync::{oneshot, Notify};
 
 use crate::error::{AppError, AppResult};
 use crate::state::{lock, AppState};
@@ -23,6 +29,7 @@ use crate::state::{lock, AppState};
 const KEYCHAIN_ACCOUNT: &str = "sync-device-key";
 const PERIODIC_INTERVAL: Duration = Duration::from_secs(60);
 const DEBOUNCE_DELAY: Duration = Duration::from_secs(2);
+const PAIR_CONFIRM_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct Running {
     net: Net,
@@ -30,6 +37,16 @@ struct Running {
     stop: Arc<AtomicBool>,
     accept_task: tauri::async_runtime::JoinHandle<()>,
     sync_task: tauri::async_runtime::JoinHandle<()>,
+}
+
+struct DiscoverTask {
+    stop: Arc<AtomicBool>,
+    task: tauri::async_runtime::JoinHandle<()>,
+}
+
+struct ActivePendingPair {
+    info: PendingPair,
+    responder: Option<oneshot::Sender<bool>>,
 }
 
 /// Debounce state for coalescing bursts of note writes into one sync pass.
@@ -65,6 +82,10 @@ impl Debouncer {
 /// Managed Tauri state for the background sync service.
 pub struct SyncService {
     inner: tokio::sync::Mutex<Option<Running>>,
+    discover: tokio::sync::Mutex<Option<DiscoverTask>>,
+    discover_active: Arc<AtomicBool>,
+    nearby_table: Arc<Mutex<PeerTable>>,
+    pending_pair: Arc<Mutex<Option<ActivePendingPair>>>,
     active_offer: Arc<Mutex<ActiveOffer>>,
     online_peers: Arc<Mutex<HashSet<String>>>,
     last_error: Arc<Mutex<Option<String>>>,
@@ -76,6 +97,10 @@ impl Default for SyncService {
     fn default() -> Self {
         Self {
             inner: tokio::sync::Mutex::new(None),
+            discover: tokio::sync::Mutex::new(None),
+            discover_active: Arc::new(AtomicBool::new(false)),
+            nearby_table: Arc::new(Mutex::new(PeerTable::default())),
+            pending_pair: Arc::new(Mutex::new(None)),
             active_offer: Arc::new(Mutex::new(ActiveOffer::default())),
             online_peers: Arc::new(Mutex::new(HashSet::new())),
             last_error: Arc::new(Mutex::new(None)),
@@ -142,6 +167,7 @@ impl SyncService {
 
     /// Stops the iroh endpoint and background tasks. Nothing listens when off.
     pub async fn stop(&self) {
+        self.stop_discovery().await;
         let running = self.inner.lock().await.take();
         if let Some(r) = running {
             r.stop.store(true, Ordering::SeqCst);
@@ -152,6 +178,20 @@ impl SyncService {
         }
         lock(&self.active_offer).clear();
         lock(&self.online_peers).clear();
+    }
+
+    async fn stop_discovery(&self) {
+        self.discover_active.store(false, Ordering::SeqCst);
+        if let Some(d) = self.discover.lock().await.take() {
+            d.stop.store(true, Ordering::SeqCst);
+            d.task.abort();
+        }
+        lock(&self.nearby_table).clear();
+        if let Some(mut pending) = lock(&self.pending_pair).take() {
+            if let Some(tx) = pending.responder.take() {
+                let _ = tx.send(false);
+            }
+        }
     }
 
     async fn ensure_started(&self, app: &AppHandle) -> AppResult<Net> {
@@ -177,8 +217,11 @@ impl SyncService {
             app.clone(),
             net.clone(),
             self.active_offer.clone(),
+            self.discover_active.clone(),
+            self.pending_pair.clone(),
             self.online_peers.clone(),
             self.last_error.clone(),
+            self.wake.clone(),
             stop.clone(),
         );
         let sync_task = spawn_periodic_loop(
@@ -211,6 +254,7 @@ impl SyncService {
         let (device_id, peers) =
             state.with_db(|db| Ok((db.sync_device_id()?, db.list_peers()?)))?;
         let online = lock(&self.online_peers).clone();
+        let paired_ids: HashSet<String> = peers.iter().map(|p| p.device_id.clone()).collect();
         let devices = peers
             .into_iter()
             .map(|p| SyncDevice {
@@ -220,12 +264,24 @@ impl SyncService {
                 last_sync_at: p.last_sync_at,
             })
             .collect();
+        let nearby = lock(&self.nearby_table)
+            .list()
+            .into_iter()
+            .filter(|d| !paired_ids.contains(&d.device_id))
+            .map(|d| NearbyDevice {
+                id: d.device_id,
+                name: d.name,
+            })
+            .collect();
+        let pending_pair = lock(&self.pending_pair).as_ref().map(|p| p.info.clone());
         let last_error = lock(&self.last_error).clone();
         Ok(SyncStatus {
             enabled,
             device_id,
             devices,
             last_error,
+            nearby,
+            pending_pair,
         })
     }
 
@@ -373,6 +429,167 @@ impl SyncService {
         Ok(())
     }
 
+    /// Starts or stops local-network discovery beacons. Only runs while
+    /// Settings → Devices is open and sync is enabled.
+    pub async fn set_discovery(&self, app: &AppHandle, active: bool) -> AppResult<()> {
+        if !active {
+            self.stop_discovery().await;
+            emit_sync_changed(app);
+            return Ok(());
+        }
+        if !app.state::<AppState>().settings().sync_enabled {
+            return Ok(());
+        }
+        let net = self.ensure_started(app).await?;
+        let mut guard = self.discover.lock().await;
+        if guard.is_some() {
+            return Ok(());
+        }
+
+        let local_id = net.device_id();
+        let local_addrs = net.local_addrs();
+        *lock(&self.nearby_table) = PeerTable::new(local_id.clone());
+        self.discover_active.store(true, Ordering::SeqCst);
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_c = stop.clone();
+        let table = self.nearby_table.clone();
+        let app_name = app.clone();
+        let app_change = app.clone();
+
+        let task = tauri::async_runtime::spawn(async move {
+            let res = run_discovery(
+                local_id,
+                local_addrs,
+                move || device_display_name(&app_name),
+                table,
+                stop_c,
+                move || emit_sync_changed(&app_change),
+            )
+            .await;
+            if let Err(e) = res {
+                log::warn!("nearby discovery unavailable: {e}");
+            }
+        });
+        *guard = Some(DiscoverTask { stop, task });
+        Ok(())
+    }
+
+    /// Initiates interactive 6-digit SAS pairing with a nearby LAN computer.
+    pub async fn pair_nearby(&self, app: &AppHandle, device_id: &str) -> AppResult<()> {
+        let net = self.ensure_started(app).await?;
+        let local_id = net.device_id();
+        if device_id == local_id {
+            return Err(AppError::new(
+                "sync_pair",
+                "That computer is this computer.",
+            ));
+        }
+        if lock(&self.pending_pair).is_some() {
+            return Err(AppError::new(
+                "sync_pair",
+                "Finish the current pairing request first.",
+            ));
+        }
+        let Some(peer) = lock(&self.nearby_table).get(device_id) else {
+            return Err(AppError::new(
+                "sync_pair",
+                "That computer is no longer visible nearby.",
+            ));
+        };
+
+        let peer_info = PeerInfo {
+            device_id: peer.device_id.clone(),
+            addrs: peer.addrs.clone(),
+            relay_url: None,
+        };
+        let mut stream = net
+            .connect_pair(&peer_info)
+            .await
+            .map_err(|e| AppError::new("sync_pair", e.to_string()))?;
+
+        let local_name = device_display_name(app);
+        let nonce = Net::generate_pair_secret();
+        let hs = stream
+            .handshake(&local_id, &local_name, &net.local_addrs(), nonce)
+            .await
+            .map_err(|e| AppError::new("sync_pair", e.to_string()))?;
+
+        let pair_id = hex_encode(&Net::generate_pair_secret());
+        let (tx, rx) = oneshot::channel::<bool>();
+        let info = PendingPair {
+            id: pair_id.clone(),
+            device_id: hs.remote_id.clone(),
+            name: hs.remote_name.clone(),
+            code: hs.sas_code.clone(),
+            incoming: false,
+            confirmed: false,
+        };
+        *lock(&self.pending_pair) = Some(ActivePendingPair {
+            info,
+            responder: Some(tx),
+        });
+        emit_sync_changed(app);
+
+        let app_c = app.clone();
+        let pending_c = self.pending_pair.clone();
+        let online_c = self.online_peers.clone();
+        let err_c = self.last_error.clone();
+        let wake_c = self.wake.clone();
+        let mut combined_addrs = peer.addrs;
+        for a in hs.remote_addrs {
+            if !combined_addrs.contains(&a) {
+                combined_addrs.push(a);
+            }
+        }
+        let remote_id = hs.remote_id;
+        let remote_name = hs.remote_name;
+
+        tauri::async_runtime::spawn(async move {
+            finish_pair_confirmation(
+                app_c,
+                stream,
+                pair_id,
+                remote_id,
+                remote_name,
+                combined_addrs,
+                rx,
+                pending_c,
+                online_c,
+                err_c,
+                wake_c,
+            )
+            .await;
+        });
+
+        Ok(())
+    }
+
+    /// Confirms or cancels the active nearby pairing request.
+    pub async fn respond_pair(&self, app: &AppHandle, id: &str, accept: bool) -> AppResult<()> {
+        let tx = {
+            let mut guard = lock(&self.pending_pair);
+            let Some(active) = guard.as_mut() else {
+                return Ok(());
+            };
+            if active.info.id != id {
+                return Ok(());
+            }
+            let sender = active.responder.take();
+            if accept {
+                active.info.confirmed = true;
+            } else {
+                *guard = None;
+            }
+            sender
+        };
+        if let Some(sender) = tx {
+            let _ = sender.send(accept);
+        }
+        emit_sync_changed(app);
+        Ok(())
+    }
+
     fn set_error(&self, err: Option<String>) {
         *lock(&self.last_error) = err;
     }
@@ -435,67 +652,224 @@ async fn run_session(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn finish_pair_confirmation(
+    app: AppHandle,
+    mut stream: PairStream,
+    pair_id: String,
+    remote_id: String,
+    remote_name: String,
+    remote_addrs: Vec<String>,
+    rx: oneshot::Receiver<bool>,
+    pending_pair: Arc<Mutex<Option<ActivePendingPair>>>,
+    online_peers: Arc<Mutex<HashSet<String>>>,
+    last_error: Arc<Mutex<Option<String>>>,
+    wake: Arc<Notify>,
+) {
+    let local_accepted = tokio::time::timeout(PAIR_CONFIRM_TIMEOUT, rx)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(false);
+
+    let outcome = tokio::time::timeout(
+        PAIR_CONFIRM_TIMEOUT,
+        stream.exchange_decision(local_accepted),
+    )
+    .await;
+    stream.finish_and_close().await;
+
+    // Clear our pending slot if it still belongs to this attempt.
+    {
+        let mut guard = lock(&pending_pair);
+        if guard.as_ref().is_some_and(|p| p.info.id == pair_id) {
+            *guard = None;
+        }
+    }
+
+    match outcome {
+        Ok(Ok(true)) => {
+            let now = now_ms();
+            if let Ok(peer) = app
+                .state::<AppState>()
+                .with_db(|db| db.upsert_peer(&remote_id, &remote_name, &remote_addrs, now))
+            {
+                lock(&online_peers).insert(peer.device_id);
+                *lock(&last_error) = None;
+                wake.notify_one();
+            }
+        }
+        Ok(Ok(false)) => {
+            if local_accepted {
+                *lock(&last_error) = Some("Pairing was cancelled on the other computer.".into());
+            }
+        }
+        Ok(Err(e)) => {
+            if local_accepted {
+                *lock(&last_error) = Some(e.to_string());
+            }
+        }
+        Err(_) => {
+            if local_accepted {
+                *lock(&last_error) = Some("Pairing timed out waiting for confirmation.".into());
+            }
+        }
+    }
+
+    emit_sync_changed(&app);
+}
+
+#[allow(clippy::too_many_arguments)]
 fn spawn_accept_loop(
     app: AppHandle,
     net: Net,
     active_offer: Arc<Mutex<ActiveOffer>>,
+    discover_active: Arc<AtomicBool>,
+    pending_pair: Arc<Mutex<Option<ActivePendingPair>>>,
     online_peers: Arc<Mutex<HashSet<String>>>,
     last_error: Arc<Mutex<Option<String>>>,
+    wake: Arc<Notify>,
     stop: Arc<AtomicBool>,
 ) -> tauri::async_runtime::JoinHandle<()> {
     tauri::async_runtime::spawn(async move {
         while !stop.load(Ordering::SeqCst) {
-            let Some(incoming) = net.accept().await else {
+            let Some(incoming) = net.accept_any().await else {
                 break;
             };
-            let stream = match incoming {
+            let incoming = match incoming {
                 Ok(s) => s,
                 Err(e) => {
                     log::warn!("incoming sync connection failed: {e}");
                     continue;
                 }
             };
-            let remote_id = stream.remote_id().to_string();
-            let app_c = app.clone();
-            let local_id = net.device_id();
-            let local_name = device_display_name(&app);
-            let offer_c = active_offer.clone();
-            let online_c = online_peers.clone();
-            let err_c = last_error.clone();
+            match incoming {
+                Incoming::Sync(stream) => {
+                    let remote_id = stream.remote_id().to_string();
+                    let app_c = app.clone();
+                    let local_id = net.device_id();
+                    let local_name = device_display_name(&app);
+                    let offer_c = active_offer.clone();
+                    let online_c = online_peers.clone();
+                    let err_c = last_error.clone();
 
-            tauri::async_runtime::spawn(async move {
-                match run_session(
-                    app_c.clone(),
-                    stream,
-                    local_id,
-                    local_name,
-                    None,
-                    Some(offer_c),
-                )
-                .await
-                {
-                    Ok(outcome) => {
-                        if let Some(reason) = outcome.refused {
-                            log::info!("refused sync from {}: {reason}", Net::short_id(&remote_id));
-                        } else {
-                            lock(&online_c).insert(remote_id.clone());
-                            *lock(&err_c) = None;
-                            if outcome.applied > 0 {
-                                log::info!(
-                                    "applied {} change(s) from {}",
-                                    outcome.applied,
+                    tauri::async_runtime::spawn(async move {
+                        match run_session(
+                            app_c.clone(),
+                            stream,
+                            local_id,
+                            local_name,
+                            None,
+                            Some(offer_c),
+                        )
+                        .await
+                        {
+                            Ok(outcome) => {
+                                if let Some(reason) = outcome.refused {
+                                    log::info!(
+                                        "refused sync from {}: {reason}",
+                                        Net::short_id(&remote_id)
+                                    );
+                                } else {
+                                    lock(&online_c).insert(remote_id.clone());
+                                    *lock(&err_c) = None;
+                                    if outcome.applied > 0 {
+                                        log::info!(
+                                            "applied {} change(s) from {}",
+                                            outcome.applied,
+                                            Net::short_id(&remote_id)
+                                        );
+                                        let _ = app_c.emit("notes-changed", ());
+                                    }
+                                    emit_sync_changed(&app_c);
+                                }
+                            }
+                            Err(e) => {
+                                log::warn!(
+                                    "sync with {} interrupted: {e}",
                                     Net::short_id(&remote_id)
                                 );
-                                let _ = app_c.emit("notes-changed", ());
                             }
-                            emit_sync_changed(&app_c);
                         }
-                    }
-                    Err(e) => {
-                        log::warn!("sync with {} interrupted: {e}", Net::short_id(&remote_id));
-                    }
+                    });
                 }
-            });
+                Incoming::Pair(mut stream) => {
+                    let app_c = app.clone();
+                    let net_c = net.clone();
+                    let discover_c = discover_active.clone();
+                    let pending_c = pending_pair.clone();
+                    let online_c = online_peers.clone();
+                    let err_c = last_error.clone();
+                    let wake_c = wake.clone();
+
+                    tauri::async_runtime::spawn(async move {
+                        if !discover_c.load(Ordering::SeqCst) || lock(&pending_c).is_some() {
+                            let _ = stream.send(&PairMsg::Decision { accepted: false }).await;
+                            stream.finish_and_close().await;
+                            return;
+                        }
+                        let local_id = net_c.device_id();
+                        let local_name = device_display_name(&app_c);
+                        let nonce = Net::generate_pair_secret();
+                        let hs = match tokio::time::timeout(
+                            Duration::from_secs(10),
+                            stream.handshake(&local_id, &local_name, &net_c.local_addrs(), nonce),
+                        )
+                        .await
+                        {
+                            Ok(Ok(hs)) => hs,
+                            _ => {
+                                stream.finish_and_close().await;
+                                return;
+                            }
+                        };
+
+                        let pair_id = hex_encode(&Net::generate_pair_secret());
+                        let (tx, rx) = oneshot::channel::<bool>();
+                        let info = PendingPair {
+                            id: pair_id.clone(),
+                            device_id: hs.remote_id.clone(),
+                            name: hs.remote_name.clone(),
+                            code: hs.sas_code.clone(),
+                            incoming: true,
+                            confirmed: false,
+                        };
+                        let installed = {
+                            let mut guard = lock(&pending_c);
+                            if guard.is_some() {
+                                false
+                            } else {
+                                *guard = Some(ActivePendingPair {
+                                    info,
+                                    responder: Some(tx),
+                                });
+                                true
+                            }
+                        };
+                        if !installed {
+                            let _ = stream.send(&PairMsg::Decision { accepted: false }).await;
+                            stream.finish_and_close().await;
+                            return;
+                        }
+                        emit_sync_changed(&app_c);
+
+                        finish_pair_confirmation(
+                            app_c,
+                            stream,
+                            pair_id,
+                            hs.remote_id,
+                            hs.remote_name,
+                            hs.remote_addrs,
+                            rx,
+                            pending_c,
+                            online_c,
+                            err_c,
+                            wake_c,
+                        )
+                        .await;
+                    });
+                }
+            }
         }
     })
 }
