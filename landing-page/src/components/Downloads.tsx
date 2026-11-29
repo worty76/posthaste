@@ -26,12 +26,15 @@ export function Downloads({
   const os = useOs();
   const [copied, setCopied] = useState(false);
   // A campaign tag from the page's own address (?ref=…), read once and kept
-  // in memory only: nothing is stored in the browser.
+  // in memory only: nothing is stored in the browser. Wrapping links with `/dl`
+  // only after hydration keeps non-JS HTML scrapers from inflating downloads.
+  const [mounted, setMounted] = useState(false);
   const [ref, setRef] = useState<string | null>(null);
   useEffect(() => {
+    setMounted(true);
     setRef(new URLSearchParams(window.location.search).get("ref"));
   }, []);
-  const link = (url: string) => trackedUrl(url, COUNTER, ref);
+  const link = (url: string) => (mounted ? trackedUrl(url, COUNTER, ref) : url);
   const main = os ? downloads[os] : null;
   const rest = ORDER.filter((p) => !(main && p === os));
 
