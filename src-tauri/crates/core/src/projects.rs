@@ -159,6 +159,10 @@ impl Db {
             )?;
             sync_record(&tx, id, &[Field::Category], now)?;
         }
+        tx.execute(
+            "UPDATE pages SET project = ?1, updated_at = ?2 WHERE project = ?3 AND deleted_at IS NULL",
+            params![to, now, from],
+        )?;
 
         let old_row: Option<(Option<i64>, i64, Option<String>)> = tx
             .query_row(
@@ -274,6 +278,10 @@ impl Db {
             )?;
             sync_record(&tx, id, &[Field::Category], now)?;
         }
+        tx.execute(
+            "UPDATE pages SET project = NULL, updated_at = ?1 WHERE project = ?2 AND deleted_at IS NULL",
+            params![now, name],
+        )?;
         tx.execute("DELETE FROM projects WHERE name = ?1", [&name])?;
         tx.commit()?;
         Ok(ids.len() as u32)

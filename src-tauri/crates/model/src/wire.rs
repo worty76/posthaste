@@ -20,6 +20,8 @@ pub struct ShortcutReport {
     pub capture: ShortcutStatus,
     pub inbox: ShortcutStatus,
     pub today: ShortcutStatus,
+    #[serde(default)]
+    pub notes: ShortcutStatus,
     /// Set when shortcuts register but cannot be relied on (Wayland).
     pub limitation: Option<String>,
 }
@@ -221,4 +223,11 @@ pub enum FeedbackKind {
     Bug,
     Improvement,
     Feature,
+}
+
+/// Snapshot returned when the floating Notes window opens.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PagesSnapshot {
+    pub pages: Vec<crate::Page>,
+    pub last_page_id: Option<String>,
 }

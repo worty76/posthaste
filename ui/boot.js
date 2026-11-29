@@ -13,6 +13,7 @@ import "./styles/windows/capture.css";
 import "./styles/windows/today.css";
 import "./styles/windows/details.css";
 import "./styles/windows/focus.css";
+import "./styles/windows/notes.css";
 import "./styles/main/layout.css";
 import "./styles/main/notes.css";
 import "./styles/main/looks.css";

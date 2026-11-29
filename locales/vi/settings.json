@@ -22,6 +22,8 @@
     "inbox_help": "Mở cửa sổ này ở mục Hộp thư.",
     "today": "Phím tắt Hôm nay",
     "today_help": "Mở một cửa sổ nhỏ với các ghi chú hôm nay và số việc đã xong.",
+    "notes": "Phím tắt Ghi chú dự án",
+    "notes_help": "Mở cửa sổ ghi chú dự án nổi và khôi phục đúng ghi chú bạn vừa đóng lần trước.",
     "restore_default": "Khôi phục mặc định",
     "none": "Chưa đặt phím tắt.",
     "inactive": "Chưa hoạt động. {reason}",

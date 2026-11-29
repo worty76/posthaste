@@ -8,6 +8,7 @@ mod fatal;
 mod focus;
 mod main;
 mod note_badges;
+mod notes;
 mod today;
 
 use leptos::prelude::*;
@@ -22,6 +23,7 @@ const CAPTURE: &str = "capture";
 const TODAY: &str = "today";
 const DETAILS: &str = "details";
 const FOCUS: &str = "focus";
+const NOTES: &str = "notes";
 
 pub fn mount() {
     let label = ipc::window_label().unwrap_or_default();
@@ -65,6 +67,13 @@ pub fn mount() {
                 }
             }),
             FOCUS => show(|| view! { <focus::FocusWindow /> }),
+            NOTES => show(move || {
+                view! {
+                    <SceneHost window=SceneWindow::Details>
+                        <notes::NotesWindow os=os />
+                    </SceneHost>
+                }
+            }),
             MAIN => show_main(info),
             // The shell makes no other window.
             _ => {}

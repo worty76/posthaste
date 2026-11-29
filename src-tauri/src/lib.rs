@@ -225,6 +225,14 @@ pub fn run() {
             commands::sync_discover_set,
             commands::sync_pair_nearby,
             commands::sync_pair_respond,
+            commands::pages_snapshot,
+            commands::page_create,
+            commands::page_update,
+            commands::page_set_pinned,
+            commands::page_delete,
+            commands::page_set_last,
+            commands::notes_dismiss,
+            commands::notes_open,
         ]))
         .setup(|app| {
             let handle = app.handle().clone();

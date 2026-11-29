@@ -821,7 +821,7 @@ impl Db {
         tx.execute_batch(
             "DELETE FROM notes; DELETE FROM drafts; DELETE FROM settings; DELETE FROM looks;
              DELETE FROM look_assets; DELETE FROM sync_fields; DELETE FROM sync_peers;
-             DELETE FROM projects;",
+             DELETE FROM projects; DELETE FROM pages;",
         )?;
         tx.commit()?;
         self.conn.execute_batch("VACUUM;")?;

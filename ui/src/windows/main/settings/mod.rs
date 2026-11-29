@@ -19,7 +19,9 @@ use posthaste_model::{
 };
 
 use crate::components::{Button, PositionPicker, Segmented, Switch, Toaster, Variant};
-use crate::logic::shortcut::{default_inbox_shortcut, default_today_shortcut};
+use crate::logic::shortcut::{
+    default_inbox_shortcut, default_notes_shortcut, default_today_shortcut,
+};
 use crate::state::{Appearance, I18n, SettingsHandle, Updates};
 use shortcut_recorder::ShortcutRecorder;
 
@@ -297,6 +299,17 @@ pub(super) fn SettingsView(
                                 status=shortcut(|report| &report.today)
                                 limitation=limitation
                                 on_change=move |keys: String| context.set(move |s| s.today_shortcut = keys)
+                            />
+                            <ShortcutRow
+                                context=context
+                                os=os
+                                label=key::SETTINGS_KEYBOARD_NOTES
+                                help=key::SETTINGS_KEYBOARD_NOTES_HELP
+                                value=context.read(|s| s.notes_shortcut.clone())
+                                default=default_notes_shortcut(os)
+                                status=shortcut(|report| &report.notes)
+                                limitation=limitation
+                                on_change=move |keys: String| context.set(move |s| s.notes_shortcut = keys)
                             />
                         </section>
 

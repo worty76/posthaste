@@ -171,6 +171,15 @@ pub fn default_today_shortcut(os: Os) -> &'static str {
     }
 }
 
+/// The floating Project Notes shortcut a fresh install has on `os`.
+pub fn default_notes_shortcut(os: Os) -> &'static str {
+    if os == Os::Macos {
+        "Cmd+Ctrl+O"
+    } else {
+        "Ctrl+Alt+O"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

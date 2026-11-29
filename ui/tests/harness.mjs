@@ -60,6 +60,9 @@ export function emptyStore() {
     steps: {},
     /** Explicit project rows `{ name, archived }`. */
     projects: [],
+    /** Timeless project notes (`pages`) and the last viewed page id. */
+    pages: [],
+    lastPageId: null,
     /** The note the details window opens on. */
     target: null,
     /** What the file dialog answers: an attach report, or null for cancel. */
@@ -755,6 +758,62 @@ export async function open({
           }
           return null;
         },
+        pages_snapshot: () => ({
+          pages: store.pages ?? [],
+          last_page_id: store.lastPageId ?? null,
+        }),
+        page_create: ({ title, body, project }) => {
+          const list = (store.pages ??= []);
+          const now = Date.now();
+          const page = {
+            id: `page-${list.length + 1}`,
+            title: title ?? "",
+            body: body ?? "",
+            project: project ?? null,
+            pinned_at: null,
+            created_at: now,
+            updated_at: now,
+          };
+          list.unshift(page);
+          store.lastPageId = page.id;
+          mock.emit("pages-changed");
+          return page;
+        },
+        page_update: ({ id, title, body, project }) => {
+          const list = (store.pages ??= []);
+          const found = list.find((p) => p.id === id);
+          if (!found) {
+            return Promise.reject({ code: "not_found", message: "That note no longer exists." });
+          }
+          found.title = title ?? "";
+          found.body = body ?? "";
+          found.project = project ?? null;
+          found.updated_at = Date.now();
+          mock.emit("pages-changed");
+          return { ...found };
+        },
+        page_set_pinned: ({ id, pinned }) => {
+          const list = (store.pages ??= []);
+          const found = list.find((p) => p.id === id);
+          if (!found) {
+            return Promise.reject({ code: "not_found", message: "That note no longer exists." });
+          }
+          found.pinned_at = pinned ? Date.now() : null;
+          mock.emit("pages-changed");
+          return { ...found };
+        },
+        page_delete: ({ id }) => {
+          store.pages = (store.pages ?? []).filter((p) => p.id !== id);
+          if (store.lastPageId === id) store.lastPageId = null;
+          mock.emit("pages-changed");
+          return null;
+        },
+        page_set_last: ({ id }) => {
+          store.lastPageId = id ?? null;
+          return null;
+        },
+        notes_dismiss: () => null,
+        notes_open: () => null,
         steps_add: ({ noteId, after, lines }) => {
           const list = (store.steps[noteId] ??= []);
           let rank = after ? (list.find((st) => st.id === after)?.rank ?? "") : "";
