@@ -1574,6 +1574,38 @@ kbd:active,
   background: var(--hover);
   color: var(--text);
 }
+.head__donate-text {
+  background: linear-gradient(
+    90deg,
+    #ff4d6d,
+    #ff9e00,
+    #ffd000,
+    #2ec4b6,
+    #3a86ff,
+    #9b5de5,
+    #f15bb5,
+    #ff4d6d
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 700;
+  animation: donate-gradient 4s linear infinite;
+}
+@keyframes donate-gradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 300% 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .head__donate-text {
+    animation: none;
+  }
+}
 @media (max-width: 860px) {
   .head__nav {
     display: none;

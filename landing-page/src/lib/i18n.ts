@@ -5,7 +5,7 @@ export type Lang = "en" | "vi";
 
 export interface SiteCopy {
   nav: {
-    why: string;
+    donate: string;
     features: string;
     looks: string;
     compare: string;
@@ -100,7 +100,7 @@ export interface SiteCopy {
 export const COPY: Record<Lang, SiteCopy> = {
   en: {
     nav: {
-      why: "Why Posthaste",
+      donate: "Donate",
       features: "Features",
       looks: "Looks",
       compare: "Compare",
@@ -205,7 +205,7 @@ export const COPY: Record<Lang, SiteCopy> = {
   },
   vi: {
     nav: {
-      why: "Vì sao có Posthaste",
+      donate: "Ủng hộ",
       features: "Tính năng",
       looks: "Giao diện",
       compare: "So sánh",

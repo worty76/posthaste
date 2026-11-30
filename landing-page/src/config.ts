@@ -20,6 +20,8 @@ export const PRODUCT = {
   releasesUrl: "https://github.com/worty76/Posthaste/releases/latest",
   /** The community server. A plain link in the header; the page loads nothing from Discord. */
   discordUrl: "https://discord.gg/t3Pm7c7JE2",
+  /** Support / donation page linked from the header. */
+  supportUrl: "https://worty.id.vn/support",
   /** The canonical home; canonical and share URLs use it. */
   siteUrl: "https://posthaste.ink" as string | null,
   /**
