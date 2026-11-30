@@ -66,10 +66,12 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
 
     let note_query = RwSignal::new(String::new());
     let note_cursor = RwSignal::new(0usize);
+    let selected_category = RwSignal::new(None::<String>);
 
     let draft_title = RwSignal::new(String::new());
     let draft_body = RwSignal::new(String::new());
     let draft_project = RwSignal::new(None::<String>);
+    let draft_category = RwSignal::new(String::new());
     let dirty = RwSignal::new(false);
     let saving = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
@@ -77,6 +79,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
     let project_search_ref = NodeRef::<html::Input>::new();
     let note_search_ref = NodeRef::<html::Input>::new();
     let title_ref = NodeRef::<html::Input>::new();
+    let category_ref = NodeRef::<html::Input>::new();
     let body_ref = NodeRef::<html::Textarea>::new();
 
     let save_timer: StoredValue<Option<Timeout>, LocalStorage> = StoredValue::new_local(None);
@@ -102,6 +105,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         draft_title.set(page.title.clone());
         draft_body.set(page.body.clone());
         draft_project.set(page.project.clone());
+        draft_category.set(page.category.clone().unwrap_or_default());
         dirty.set(false);
         error.set(None);
         stage.set(Stage::Editor {
@@ -121,10 +125,17 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         let title = draft_title.get_untracked();
         let body = draft_body.get_untracked();
         let project = draft_project.get_untracked();
+        let category = {
+            let c = draft_category.get_untracked();
+            let trimmed = c.trim().to_owned();
+            (!trimmed.is_empty()).then_some(trimmed)
+        };
         dirty.set(false);
         saving.set(true);
         spawn_local(async move {
-            match api::page_update(&id, &title, &body, project.as_deref()).await {
+            match api::page_update(&id, &title, &body, project.as_deref(), category.as_deref())
+                .await
+            {
                 Ok(updated) => {
                     pages.update(|list| {
                         if let Some(slot) = list.iter_mut().find(|p| p.id == updated.id) {
@@ -161,6 +172,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         flush_save();
         note_query.set(String::new());
         note_cursor.set(0);
+        selected_category.set(None);
         stage.set(Stage::Notes(project));
     };
 
@@ -173,11 +185,11 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         });
     };
 
-    let create_new_in = move |project: Option<String>| {
+    let create_new_in = move |project: Option<String>, category: Option<String>| {
         flush_save();
         let from_project = project.clone();
         spawn_local(async move {
-            match api::page_create("", "", project.as_deref()).await {
+            match api::page_create("", "", project.as_deref(), category.as_deref()).await {
                 Ok(page) => {
                     pages.update(|list| list.insert(0, page.clone()));
                     load_editor(&page, from_project);
@@ -267,10 +279,23 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         let title = draft_title.get_untracked();
         let body = draft_body.get_untracked();
         let project = draft_project.get_untracked();
+        let category = {
+            let c = draft_category.get_untracked();
+            let trimmed = c.trim().to_owned();
+            (!trimmed.is_empty()).then_some(trimmed)
+        };
         spawn_local(async move {
             if let Stage::Editor { id, .. } = current_stage {
                 if is_dirty {
-                    if let Err(e) = api::page_update(&id, &title, &body, project.as_deref()).await {
+                    if let Err(e) = api::page_update(
+                        &id,
+                        &title,
+                        &body,
+                        project.as_deref(),
+                        category.as_deref(),
+                    )
+                    .await
+                    {
                         error.set(Some(e.message));
                         return;
                     }
@@ -358,12 +383,55 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         rows
     });
 
-    // Notes list for Step 2, filtered by the selected project and search query.
+    // Distinct categories across all pages, for the editor datalist suggestions.
+    let all_categories = Memo::new(move |_| {
+        let mut cats: Vec<String> = Vec::new();
+        pages.with(|list| {
+            for p in list {
+                if let Some(c) = p.category.as_ref() {
+                    if !cats.iter().any(|existing| existing.eq_ignore_ascii_case(c)) {
+                        cats.push(c.clone());
+                    }
+                }
+            }
+        });
+        cats.sort_by_key(|c| c.to_lowercase());
+        cats
+    });
+
+    // Distinct categories present in the active project (or all pages) for Step 2 filter pills.
+    let stage_categories = Memo::new(move |_| {
+        let proj = match stage.get() {
+            Stage::Notes(p) => p,
+            _ => None,
+        };
+        let mut cats: Vec<String> = Vec::new();
+        pages.with(|list| {
+            for p in list {
+                if !proj
+                    .as_ref()
+                    .is_none_or(|want| p.project.as_ref() == Some(want))
+                {
+                    continue;
+                }
+                if let Some(c) = p.category.as_ref() {
+                    if !cats.iter().any(|existing| existing.eq_ignore_ascii_case(c)) {
+                        cats.push(c.clone());
+                    }
+                }
+            }
+        });
+        cats.sort_by_key(|c| c.to_lowercase());
+        cats
+    });
+
+    // Notes list for Step 2, filtered by the selected project, category pill, and search query.
     let filtered_notes = Memo::new(move |_| {
         let proj = match stage.get() {
             Stage::Notes(p) => p,
             _ => None,
         };
+        let cat = selected_category.get();
         let q = note_query.get().trim().to_lowercase();
         pages.with(|list| {
             list.iter()
@@ -372,9 +440,19 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                         .is_none_or(|want| p.project.as_ref() == Some(want))
                 })
                 .filter(|p| {
+                    cat.as_ref().is_none_or(|want| {
+                        p.category
+                            .as_deref()
+                            .is_some_and(|c| c.eq_ignore_ascii_case(want))
+                    })
+                })
+                .filter(|p| {
                     q.is_empty()
                         || p.title.to_lowercase().contains(&q)
                         || p.body.to_lowercase().contains(&q)
+                        || p.category
+                            .as_deref()
+                            .is_some_and(|c| c.to_lowercase().contains(&q))
                 })
                 .cloned()
                 .collect::<Vec<_>>()
@@ -424,23 +502,35 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                 }
                 "n" => {
                     ev.prevent_default();
-                    let proj = match stage.get_untracked() {
-                        Stage::Projects => project_choices
-                            .get_untracked()
-                            .get(project_cursor.get_untracked())
-                            .and_then(|(p, _, _)| p.clone()),
-                        Stage::Notes(p) => p,
+                    let (proj, cat) = match stage.get_untracked() {
+                        Stage::Projects => (
+                            project_choices
+                                .get_untracked()
+                                .get(project_cursor.get_untracked())
+                                .and_then(|(p, _, _)| p.clone()),
+                            None,
+                        ),
+                        Stage::Notes(p) => (p, selected_category.get_untracked()),
                         Stage::Editor { from_project, .. } => {
-                            draft_project.get_untracked().or(from_project)
+                            (draft_project.get_untracked().or(from_project), None)
                         }
                     };
-                    create_new_in(proj);
+                    create_new_in(proj, cat);
                     return;
                 }
                 "b" => {
                     if let Stage::Editor { from_project, .. } = stage.get_untracked() {
                         ev.prevent_default();
                         open_notes_stage(from_project);
+                        return;
+                    }
+                }
+                "t" => {
+                    if matches!(stage.get_untracked(), Stage::Editor { .. }) {
+                        ev.prevent_default();
+                        if let Some(el) = category_ref.get() {
+                            let _ = el.focus();
+                        }
                         return;
                     }
                 }
@@ -484,7 +574,19 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                     {
                         open_note(page, proj);
                     } else if len == 0 {
-                        create_new_in(proj);
+                        create_new_in(proj, selected_category.get_untracked());
+                    }
+                } else if key_name == "Tab" {
+                    let cats = stage_categories.get_untracked();
+                    if !cats.is_empty() {
+                        ev.prevent_default();
+                        let choices: Vec<Option<String>> = std::iter::once(None)
+                            .chain(cats.into_iter().map(Some))
+                            .collect();
+                        let cur = selected_category.get_untracked();
+                        let idx = choices.iter().position(|c| c == &cur).unwrap_or(0);
+                        selected_category.set(choices[(idx + 1) % choices.len()].clone());
+                        note_cursor.set(0);
                     }
                 } else if key_name == "Backspace" && note_query.get_untracked().is_empty() {
                     // Empty search + Backspace steps back to Projects.
@@ -535,7 +637,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                             <div class="notes-win__bar" data-tauri-drag-region="">
                                 <span class="notes-win__crumb">{i18n.text(key::NOTES_PROJECTS_LABEL)}</span>
                                 <div class="notes-win__bar-right">
-                                    <Button on_click=move |()| create_new_in(None)>
+                                    <Button on_click=move |()| create_new_in(None, None)>
                                         <span>{i18n.text(key::NOTES_NEW)}</span>
                                         <Kbd keys=caps(&[k_new]) />
                                     </Button>
@@ -633,7 +735,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                         </span>
                                     </div>
                                     <div class="notes-win__bar-right">
-                                        <Button on_click=move |()| create_new_in(proj_for_new.clone())>
+                                        <Button on_click=move |()| create_new_in(proj_for_new.clone(), selected_category.get_untracked())>
                                             <span>{i18n.text(key::NOTES_NEW)}</span>
                                             <Kbd keys=caps(&[k_new]) />
                                         </Button>
@@ -659,6 +761,49 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                     />
                                 </div>
 
+                                <Show when=move || !stage_categories.with(Vec::is_empty)>
+                                    <div
+                                        class="notes-win__cats"
+                                        role="tablist"
+                                        aria-label=i18n.text(key::NOTES_CATEGORY_FILTER)
+                                    >
+                                        <button
+                                            type="button"
+                                            class="notes-win__cat-chip"
+                                            role="tab"
+                                            aria-selected=move || selected_category.get().is_none().to_string()
+                                            on:click=move |_| {
+                                                selected_category.set(None);
+                                                note_cursor.set(0);
+                                            }
+                                        >
+                                            {i18n.text(key::NOTES_ALL)}
+                                        </button>
+                                        <For
+                                            each=move || stage_categories.get()
+                                            key=|c| c.clone()
+                                            children=move |cat| {
+                                                let cat_sel = cat.clone();
+                                                let cat_click = cat.clone();
+                                                view! {
+                                                    <button
+                                                        type="button"
+                                                        class="notes-win__cat-chip"
+                                                        role="tab"
+                                                        aria-selected=move || (selected_category.get().as_deref() == Some(cat_sel.as_str())).to_string()
+                                                        on:click=move |_| {
+                                                            selected_category.set(Some(cat_click.clone()));
+                                                            note_cursor.set(0);
+                                                        }
+                                                    >
+                                                        {cat}
+                                                    </button>
+                                                }
+                                            }
+                                        />
+                                    </div>
+                                </Show>
+
                                 <div class="notes-win__scroll" role="listbox">
                                     {move || {
                                         let list = filtered_notes.get();
@@ -670,7 +815,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                                     <p class="notes-win__blank-text">{i18n.text(key::NOTES_EMPTY)}</p>
                                                     <Button
                                                         variant=Variant::Primary
-                                                        on_click=move |()| create_new_in(create_proj.clone())
+                                                        on_click=move |()| create_new_in(create_proj.clone(), selected_category.get_untracked())
                                                     >
                                                         <span>{i18n.text(key::NOTES_NEW)}</span>
                                                         <Kbd keys=caps(&[k_new]) />
@@ -692,6 +837,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                                         };
                                                         let preview = excerpt(&page.body);
                                                         let pinned = page.pinned_at.is_some();
+                                                        let cat_badge = page.category.clone();
                                                         let show_proj = from_proj.is_none();
                                                         let p_name = show_proj.then(|| page.project.clone()).flatten();
                                                         let p_color = p_name.as_ref().and_then(|n| colors.get(n).cloned());
@@ -705,7 +851,12 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                                                 on:click=move |_| open_note(page_click.clone(), open_from.clone())
                                                             >
                                                                 <div class="notes-win__item-head">
-                                                                    <span class="notes-win__row-title">{title_text}</span>
+                                                                    <span class="notes-win__row-main">
+                                                                        <span class="notes-win__row-title">{title_text}</span>
+                                                                        {cat_badge.map(|c| view! {
+                                                                            <span class="notes-win__cat-badge">{c}</span>
+                                                                        })}
+                                                                    </span>
                                                                     <span class="notes-win__row-end">
                                                                         {pinned.then(|| view! {
                                                                             <span class="notes-win__pin" aria-hidden="true">"★"</span>
@@ -810,6 +961,37 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                             }
                                         }
                                     />
+                                    <div class="notes-win__cat-row">
+                                        <input
+                                            node_ref=category_ref
+                                            class="notes-win__cat-input"
+                                            maxlength="24"
+                                            list="notes-cat-list"
+                                            placeholder=i18n.text(key::NOTES_CATEGORY_PLACEHOLDER)
+                                            aria-label=i18n.text(key::NOTES_CATEGORY_PLACEHOLDER)
+                                            use:bind_text=Signal::derive(move || draft_category.get())
+                                            on:input=move |ev| {
+                                                draft_category.set(event_target_value(&ev));
+                                                schedule_save();
+                                            }
+                                            on:blur=move |_| flush_save()
+                                            on:keydown=move |ev: web_sys::KeyboardEvent| {
+                                                if ev.key() == "Enter" && !ev.is_composing() {
+                                                    ev.prevent_default();
+                                                    if let Some(el) = body_ref.get() {
+                                                        let _ = el.focus();
+                                                    }
+                                                }
+                                            }
+                                        />
+                                        <datalist id="notes-cat-list">
+                                            <For
+                                                each=move || all_categories.get()
+                                                key=|c| c.clone()
+                                                children=move |cat| view! { <option value=cat /> }
+                                            />
+                                        </datalist>
+                                    </div>
                                     <textarea
                                         node_ref=body_ref
                                         class="notes-win__body"

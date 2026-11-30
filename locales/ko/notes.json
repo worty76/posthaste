@@ -19,6 +19,8 @@
   "delete": "삭제",
   "title_placeholder": "제목 없는 노트",
   "body_placeholder": "무엇이든 적어보세요…",
+  "category_placeholder": "카테고리 (예: 아이디어, 스펙, 회의…)",
+  "category_filter": "카테고리별 필터",
   "hint_mac": "⌘N 새로 만들기 · ⌘P 프로젝트 · ⌘B 목록 · Esc 닫기",
   "hint_other": "Ctrl+N 새로 만들기 · Ctrl+P 프로젝트 · Ctrl+B 목록 · Esc 닫기"
 }

@@ -69,6 +69,8 @@ pub struct Page {
     pub title: String,
     pub body: String,
     pub project: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
     pub pinned_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,

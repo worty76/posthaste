@@ -847,6 +847,7 @@ struct PageCreate<'a> {
     title: &'a str,
     body: &'a str,
     project: Option<&'a str>,
+    category: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -855,6 +856,7 @@ struct PageUpdate<'a> {
     title: &'a str,
     body: &'a str,
     project: Option<&'a str>,
+    category: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -875,13 +877,19 @@ pub async fn pages_snapshot(
     invoke("pages_snapshot", &PagesQuery { project, search }).await
 }
 
-pub async fn page_create(title: &str, body: &str, project: Option<&str>) -> Response<Page> {
+pub async fn page_create(
+    title: &str,
+    body: &str,
+    project: Option<&str>,
+    category: Option<&str>,
+) -> Response<Page> {
     invoke(
         "page_create",
         &PageCreate {
             title,
             body,
             project,
+            category,
         },
     )
     .await
@@ -892,6 +900,7 @@ pub async fn page_update(
     title: &str,
     body: &str,
     project: Option<&str>,
+    category: Option<&str>,
 ) -> Response<Page> {
     invoke(
         "page_update",
@@ -900,6 +909,7 @@ pub async fn page_update(
             title,
             body,
             project,
+            category,
         },
     )
     .await

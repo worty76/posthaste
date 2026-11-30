@@ -10,12 +10,19 @@ use crate::error::{CoreError, Result};
 
 const LAST_PAGE_KEY: &str = "last_page_id";
 const MAX_PAGE_TITLE_CHARS: usize = 200;
+const MAX_PAGE_CATEGORY_CHARS: usize = 24;
 
 fn clean_project(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim)
         .map(|s| s.trim_start_matches('#').trim())
         .filter(|s| !s.is_empty())
         .map(|s| s.chars().take(40).collect())
+}
+
+fn clean_category(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(MAX_PAGE_CATEGORY_CHARS).collect())
 }
 
 fn clean_title(raw: &str) -> String {
@@ -42,15 +49,22 @@ fn row_to_page(r: &rusqlite::Row<'_>) -> rusqlite::Result<Page> {
         title: r.get(1)?,
         body: r.get(2)?,
         project: r.get(3)?,
-        pinned_at: r.get(4)?,
-        created_at: r.get(5)?,
-        updated_at: r.get(6)?,
+        category: r.get(4)?,
+        pinned_at: r.get(5)?,
+        created_at: r.get(6)?,
+        updated_at: r.get(7)?,
     })
 }
 
 impl Db {
-    pub fn create_page(&mut self, title: &str, body: &str, project: Option<&str>) -> Result<Page> {
-        self.create_page_at(title, body, project, now_ms())
+    pub fn create_page(
+        &mut self,
+        title: &str,
+        body: &str,
+        project: Option<&str>,
+        category: Option<&str>,
+    ) -> Result<Page> {
+        self.create_page_at(title, body, project, category, now_ms())
     }
 
     pub fn create_page_at(
@@ -58,16 +72,18 @@ impl Db {
         title: &str,
         body: &str,
         project: Option<&str>,
+        category: Option<&str>,
         now: i64,
     ) -> Result<Page> {
         check_body(body)?;
         let id = Uuid::now_v7().to_string();
         let title = clean_title(title);
         let project = clean_project(project);
+        let category = clean_category(category);
         self.conn().execute(
-            "INSERT INTO pages (id, title, body, project, pinned_at, created_at, updated_at, deleted_at)
-             VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?5, NULL)",
-            params![&id, &title, body, &project, now],
+            "INSERT INTO pages (id, title, body, project, category, pinned_at, created_at, updated_at, deleted_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6, NULL)",
+            params![&id, &title, body, &project, &category, now],
         )?;
         self.set_last_page_id(Some(&id))?;
         self.get_page(&id)
@@ -76,7 +92,7 @@ impl Db {
     pub fn get_page(&self, id: &str) -> Result<Page> {
         self.conn()
             .query_row(
-                "SELECT id, title, body, project, pinned_at, created_at, updated_at
+                "SELECT id, title, body, project, category, pinned_at, created_at, updated_at
                  FROM pages
                  WHERE id = ?1 AND deleted_at IS NULL",
                 [id],
@@ -91,7 +107,7 @@ impl Db {
         let query = search.map(str::trim).filter(|s| !s.is_empty());
 
         let mut sql = String::from(
-            "SELECT id, title, body, project, pinned_at, created_at, updated_at
+            "SELECT id, title, body, project, category, pinned_at, created_at, updated_at
              FROM pages
              WHERE deleted_at IS NULL",
         );
@@ -105,7 +121,7 @@ impl Db {
             args.push(rusqlite::types::Value::Text(pattern));
             let idx = args.len();
             sql.push_str(&format!(
-                " AND (lower(title) LIKE ?{idx} OR lower(body) LIKE ?{idx})"
+                " AND (lower(title) LIKE ?{idx} OR lower(body) LIKE ?{idx} OR lower(COALESCE(category, '')) LIKE ?{idx})"
             ));
         }
         sql.push_str(" ORDER BY (pinned_at IS NOT NULL) DESC, pinned_at DESC, updated_at DESC");
@@ -125,8 +141,9 @@ impl Db {
         title: &str,
         body: &str,
         project: Option<&str>,
+        category: Option<&str>,
     ) -> Result<Page> {
-        self.update_page_at(id, title, body, project, now_ms())
+        self.update_page_at(id, title, body, project, category, now_ms())
     }
 
     pub fn update_page_at(
@@ -135,16 +152,18 @@ impl Db {
         title: &str,
         body: &str,
         project: Option<&str>,
+        category: Option<&str>,
         now: i64,
     ) -> Result<Page> {
         check_body(body)?;
         let title = clean_title(title);
         let project = clean_project(project);
+        let category = clean_category(category);
         let changed = self.conn().execute(
             "UPDATE pages
-             SET title = ?1, body = ?2, project = ?3, updated_at = ?4
-             WHERE id = ?5 AND deleted_at IS NULL",
-            params![&title, body, &project, now, id],
+             SET title = ?1, body = ?2, project = ?3, category = ?4, updated_at = ?5
+             WHERE id = ?6 AND deleted_at IS NULL",
+            params![&title, body, &project, &category, now, id],
         )?;
         if changed == 0 {
             return Err(CoreError::NotFound);
@@ -237,11 +256,24 @@ mod tests {
         assert_eq!(db.last_page_id().unwrap(), None);
 
         let a = db
-            .create_page_at("Deploy steps", "rsync out/", Some("Posthaste"), 1_000)
+            .create_page_at(
+                "Deploy steps",
+                "rsync out/",
+                Some("Posthaste"),
+                Some("Deploy"),
+                1_000,
+            )
             .unwrap();
         let b = db
-            .create_page_at("Schema ideas", "Postgres 17", Some("Hibi"), 2_000)
+            .create_page_at(
+                "Schema ideas",
+                "Postgres 17",
+                Some("Hibi"),
+                Some("Spec"),
+                2_000,
+            )
             .unwrap();
+        assert_eq!(a.category.as_deref(), Some("Deploy"));
         assert_eq!(db.last_page_id().unwrap().as_deref(), Some(b.id.as_str()));
 
         // Recent first until pinned.
@@ -263,12 +295,21 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, a.id);
 
-        // Updating preserves id and updates body/project.
+        // Updating preserves id and updates body/project/category.
         let updated = db
-            .update_page_at(&a.id, "Deploy guide", "rsync -az out/", Some("Hibi"), 4_000)
+            .update_page_at(
+                &a.id,
+                "Deploy guide",
+                "rsync -az out/",
+                Some("Hibi"),
+                Some("Ops"),
+                4_000,
+            )
             .unwrap();
         assert_eq!(updated.title, "Deploy guide");
         assert_eq!(updated.project.as_deref(), Some("Hibi"));
+        assert_eq!(updated.category.as_deref(), Some("Ops"));
+        assert_eq!(db.list_pages(None, Some("ops")).unwrap().len(), 1);
 
         // Deleting last_page clears remembered id.
         db.set_last_page_id(Some(&b.id)).unwrap();

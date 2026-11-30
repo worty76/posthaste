@@ -19,6 +19,8 @@
   "delete": "Xóa",
   "title_placeholder": "Ghi chú chưa đặt tên",
   "body_placeholder": "Viết gì đó…",
+  "category_placeholder": "Danh mục (vd: Ý tưởng, Spec, Họp…)",
+  "category_filter": "Lọc theo danh mục",
   "hint_mac": "⌘N mới · ⌘P dự án · ⌘B danh sách · Esc đóng",
   "hint_other": "Ctrl+N mới · Ctrl+P dự án · Ctrl+B danh sách · Esc đóng"
 }
