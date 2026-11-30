@@ -73,6 +73,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 14,
         sql: include_str!("../migrations/0014_page_category.sql"),
     },
+    Migration {
+        version: 15,
+        sql: include_str!("../migrations/0015_page_images.sql"),
+    },
 ];
 
 pub fn schema_version(conn: &Connection) -> Result<i64> {

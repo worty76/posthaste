@@ -1,9 +1,10 @@
 //! Commands for timeless project notes (`pages`) and the floating Notes window.
 
-use posthaste_core::{Page, PagesSnapshot};
+use posthaste_core::{Page, PageImage, PagesSnapshot};
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, State};
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::windows;
 
@@ -95,4 +96,41 @@ pub fn notes_open(app: AppHandle) -> AppResult<()> {
 pub fn notes_set_compact(app: AppHandle, compact: bool) -> AppResult<()> {
     windows::set_notes_compact(&app, compact);
     Ok(())
+}
+
+#[tauri::command]
+pub fn page_images_list(state: State<'_, AppState>, page_id: String) -> AppResult<Vec<PageImage>> {
+    state.with_db(|db| db.list_page_images(&page_id))
+}
+
+#[tauri::command]
+pub fn page_image_add_bytes(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> AppResult<PageImage> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::new("bad_request", "Expected image bytes."));
+    };
+    let header = |key: &str| {
+        request
+            .headers()
+            .get(key)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string()
+    };
+    let page_id = header("x-page-id");
+    let mime = header("x-mime");
+    state.with_db(|db| db.add_page_image(&page_id, &mime, bytes))
+}
+
+#[tauri::command]
+pub fn page_image_bytes(state: State<'_, AppState>, id: String) -> AppResult<Response> {
+    let (_meta, bytes) = state.with_db(|db| db.page_image_bytes(&id))?;
+    Ok(Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn page_image_remove(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.with_db(|db| db.remove_page_image(&id))
 }

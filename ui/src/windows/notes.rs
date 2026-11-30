@@ -15,11 +15,14 @@ use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use posthaste_i18n::key;
-use posthaste_model::{Os, Page, Project};
+use posthaste_model::{Os, Page, PageImage, Project};
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
 
 use crate::browser::bind_text;
-use crate::components::{caps, Button, Kbd, ProjectDot, Variant};
+use crate::components::{caps, Button, ImageLightbox, Kbd, LightboxItem, ProjectDot, Variant};
 use crate::ipc::{api, events};
+use crate::logic::attachments::data_url;
 use crate::logic::shortcut::has_mod;
 use crate::state::{use_appearance, use_i18n, use_settings};
 
@@ -60,6 +63,9 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
     let stage = RwSignal::new(Stage::Projects);
     let pages = RwSignal::new(Vec::<Page>::new());
     let projects = RwSignal::new(Vec::<Project>::new());
+    let page_images = RwSignal::new(Vec::<PageImage>::new());
+    let image_urls = RwSignal::new(HashMap::<String, String>::new());
+    let lightbox_index = RwSignal::new(Option::<usize>::None);
 
     let project_query = RwSignal::new(String::new());
     let project_cursor = RwSignal::new(0usize);
@@ -369,6 +375,114 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         });
     });
 
+    // Load pasted images for the active editor note and close any open lightbox
+    // when leaving the editor.
+    Effect::new(move |_| match stage.get() {
+        Stage::Editor { id, .. } => {
+            lightbox_index.set(None);
+            page_images.set(Vec::new());
+            spawn_local(async move {
+                if let Ok(list) = api::page_images_list(&id).await {
+                    let still_same = matches!(
+                        stage.get_untracked(),
+                        Stage::Editor { id: ref cur, .. } if cur == &id
+                    );
+                    if !still_same {
+                        return;
+                    }
+                    page_images.set(list.clone());
+                    for img in list {
+                        let known = image_urls.with_untracked(|m| m.contains_key(&img.id));
+                        if known {
+                            continue;
+                        }
+                        let (img_id, mime) = (img.id, img.mime);
+                        spawn_local(async move {
+                            if let Ok(bytes) = api::page_image_bytes(&img_id).await {
+                                let url = data_url(&bytes, &mime);
+                                image_urls.update(|m| {
+                                    m.insert(img_id, url);
+                                });
+                            }
+                        });
+                    }
+                }
+            });
+        }
+        _ => {
+            lightbox_index.set(None);
+            page_images.set(Vec::new());
+        }
+    });
+
+    // Paste images straight into the active note without opening a file picker.
+    let _paste = window_event_listener(leptos::ev::paste, move |ev| {
+        let Stage::Editor { id, .. } = stage.get_untracked() else {
+            return;
+        };
+        let Ok(ev) = ev.dyn_into::<web_sys::ClipboardEvent>() else {
+            return;
+        };
+        let Some(files) = ev.clipboard_data().and_then(|d| d.files()) else {
+            return;
+        };
+        let images: Vec<web_sys::File> = (0..files.length())
+            .filter_map(|i| files.item(i))
+            .filter(|f| f.type_().starts_with("image/"))
+            .collect();
+        if images.is_empty() {
+            return;
+        }
+        ev.prevent_default();
+        spawn_local(async move {
+            for file in images {
+                let mime = file.type_();
+                let mime = if mime.is_empty() {
+                    "image/png".to_string()
+                } else {
+                    mime
+                };
+                if let Ok(buf) = JsFuture::from(file.array_buffer()).await {
+                    let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+                    match api::page_image_add_bytes(&id, &mime, &bytes).await {
+                        Ok(img) => {
+                            let url = data_url(&bytes, &img.mime);
+                            image_urls.update(|m| {
+                                m.insert(img.id.clone(), url);
+                            });
+                            page_images.update(|list| list.push(img));
+                            error.set(None);
+                        }
+                        Err(e) => error.set(Some(e.message)),
+                    }
+                }
+            }
+        });
+    });
+
+    let lightbox_items = Memo::new(move |_| {
+        let urls = image_urls.get();
+        let title = draft_title.get();
+        page_images
+            .get()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(idx, img)| {
+                let src = urls.get(&img.id)?.clone();
+                let label = if title.trim().is_empty() {
+                    format!("Image {}", idx + 1)
+                } else {
+                    format!("{} — {}", title.trim(), idx + 1)
+                };
+                Some(LightboxItem {
+                    id: img.id,
+                    src,
+                    label,
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+
     // Project rows for Step 1: every active project + "All notes" at the end.
     let project_choices = Memo::new(move |_| {
         let q = project_query.get().trim().to_lowercase();
@@ -470,7 +584,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
 
     // Global keyboard choreography for all 3 stages.
     let _keydown = window_event_listener(leptos::ev::keydown, move |ev: web_sys::KeyboardEvent| {
-        if ev.is_composing() {
+        if ev.is_composing() || lightbox_index.get_untracked().is_some() {
             return;
         }
         let primary = has_mod(ev.meta_key(), ev.ctrl_key(), os);
@@ -1013,6 +1127,54 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                         }
                                         on:blur=move |_| flush_save()
                                     />
+                                    <Show when=move || !page_images.with(Vec::is_empty)>
+                                        <div class="notes-win__images">
+                                            <For
+                                                each=move || page_images.get()
+                                                key=|img| img.id.clone()
+                                                children=move |img| {
+                                                    let id_open = img.id.clone();
+                                                    let id_del = img.id.clone();
+                                                    let id_src = img.id.clone();
+                                                    view! {
+                                                        <div class="notes-win__img-tile">
+                                                            <button
+                                                                type="button"
+                                                                class="notes-win__img-btn"
+                                                                on:click=move |_| {
+                                                                    let items = lightbox_items.get_untracked();
+                                                                    if let Some(pos) = items.iter().position(|x| x.id == id_open) {
+                                                                        lightbox_index.set(Some(pos));
+                                                                    }
+                                                                }
+                                                            >
+                                                                {move || image_urls.with(|m| m.get(&id_src).cloned()).map(|src| view! {
+                                                                    <img class="notes-win__img" src=src alt="" />
+                                                                })}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                class="notes-win__img-remove"
+                                                                aria-label=i18n.text(key::NOTES_DELETE)
+                                                                on:click=move |ev| {
+                                                                    ev.stop_propagation();
+                                                                    let remove_id = id_del.clone();
+                                                                    spawn_local(async move {
+                                                                        if api::page_image_remove(&remove_id).await.is_ok() {
+                                                                            page_images.update(|list| list.retain(|i| i.id != remove_id));
+                                                                            image_urls.update(|m| { m.remove(&remove_id); });
+                                                                        }
+                                                                    });
+                                                                }
+                                                            >
+                                                                "×"
+                                                            </button>
+                                                        </div>
+                                                    }
+                                                }
+                                            />
+                                        </div>
+                                    </Show>
                                 </div>
 
                                 <div class="notes-win__footer notes-win__footer--split">
@@ -1032,6 +1194,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                     }
                 }}
             </div>
+            <ImageLightbox items=lightbox_items index=lightbox_index i18n=i18n />
         </div>
     }
 }

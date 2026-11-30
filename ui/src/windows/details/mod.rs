@@ -24,7 +24,9 @@ use posthaste_model::{CommandError, DetailsTarget, NoteDetail, Os, Project, Stat
 use wasm_bindgen::JsCast;
 
 use crate::browser::{self, bind_text};
-use crate::components::{caps, Icon, IconButton, IconName, Kbd, Toaster, Toasts};
+use crate::components::{
+    caps, Icon, IconButton, IconName, ImageLightbox, Kbd, LightboxItem, Toaster, Toasts,
+};
 use crate::draft_sync::DraftSync;
 use crate::ipc::{api, events};
 use crate::logic::details::{field_after_load, key_action, KeyAction, KeyPress};
@@ -75,6 +77,8 @@ pub(super) struct Details {
     pub(super) notice: RwSignal<Option<Message>>,
     pub(super) errors: RwSignal<Vec<Message>>,
     pub(super) previews: RwSignal<Previews>,
+    /// Index of the image currently open in the in-app lightbox viewer.
+    pub(super) lightbox: RwSignal<Option<usize>>,
     /// Files are being held over the window.
     pub(super) dropping: RwSignal<bool>,
     /// The selected step row, when one is.
@@ -123,6 +127,7 @@ impl Details {
             notice: RwSignal::new(None),
             errors: RwSignal::new(Vec::new()),
             previews: RwSignal::new(Previews::new()),
+            lightbox: RwSignal::new(None),
             dropping: RwSignal::new(false),
             step_selected: RwSignal::new(None),
             step_editor: RwSignal::new(None),
@@ -391,7 +396,7 @@ impl Details {
     }
 
     fn on_key(self, event: KeyboardEvent, os: Os) {
-        if event.default_prevented() {
+        if event.default_prevented() || self.lightbox.get_untracked().is_some() {
             return;
         }
         let key = event.key();
@@ -485,6 +490,21 @@ pub fn DetailsWindow(os: Os) -> impl IntoView {
     });
     let count = move || files.with(Vec::len);
     let has_files = move || files.with(|files| !files.is_empty());
+    let lightbox_items = Memo::new(move |_| {
+        let previews = details.previews.get();
+        files
+            .get()
+            .into_iter()
+            .filter_map(|a| {
+                let src = previews.get(&a.id)?.clone()?;
+                Some(LightboxItem {
+                    id: a.id,
+                    src,
+                    label: a.name,
+                })
+            })
+            .collect::<Vec<_>>()
+    });
     let mod_key = mod_cap(os);
     let add_keys = format!("{mod_key}+O");
     let footer = move || {
@@ -625,6 +645,7 @@ pub fn DetailsWindow(os: Os) -> impl IntoView {
                 </footer>
             </section>
 
+            <ImageLightbox items=lightbox_items index=details.lightbox i18n=i18n />
             <Toasts toaster=details.toaster i18n=i18n />
         </div>
     }

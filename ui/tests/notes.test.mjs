@@ -123,4 +123,81 @@ describe("floating project notes window", () => {
     assert.deepEqual(w.errors, []);
     await w.close();
   });
+
+  it("pastes an image directly into a project note and opens it in the in-app lightbox", async () => {
+    const w = await open({
+      label: "notes",
+      os: "macos",
+      store: {
+        projects: [{ name: "Posthaste", archived: false, color: "amber" }],
+        pages: [
+          {
+            id: "p1",
+            title: "Design shots",
+            body: "Updated layout",
+            project: "Posthaste",
+            pinned_at: null,
+            created_at: 1000,
+            updated_at: 2000,
+          },
+        ],
+        lastPageId: "p1",
+      },
+    });
+
+    await eventually(
+      () => w.page.locator(".notes-win__title").inputValue(),
+      (v) => v === "Design shots",
+      "editor loaded",
+    );
+
+    // Dispatch a synthetic paste event carrying a 1x1 PNG image.
+    await w.page.evaluate(() => {
+      const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+      const file = new File([png], "shot.png", { type: "image/png" });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const ev = new ClipboardEvent("paste", {
+        clipboardData: dt,
+        bubbles: true,
+        cancelable: true,
+      });
+      window.dispatchEvent(ev);
+    });
+
+    await eventually(
+      () => w.page.locator(".notes-win__img-tile").count(),
+      (n) => n === 1,
+      "pasted image thumbnail rendered",
+    );
+    assert.equal((await w.mock.calls("page_image_add_bytes")).length, 1);
+
+    // Click thumbnail -> opens in-app lightbox.
+    await w.page.locator(".notes-win__img-btn").click();
+    await eventually(
+      () => w.page.locator(".lightbox__img").count(),
+      (n) => n === 1,
+      "lightbox opened",
+    );
+
+    // Esc closes the lightbox without dismissing the Notes window.
+    await w.page.keyboard.press("Escape");
+    await eventually(
+      () => w.page.locator(".lightbox").count(),
+      (n) => n === 0,
+      "lightbox closed on Escape",
+    );
+    assert.equal((await w.mock.calls("notes_dismiss")).length, 0);
+
+    // Remove button deletes the pasted image.
+    await w.page.locator(".notes-win__img-remove").click({ force: true });
+    await eventually(
+      () => w.page.locator(".notes-win__img-tile").count(),
+      (n) => n === 0,
+      "image removed",
+    );
+    assert.equal((await w.mock.calls("page_image_remove")).length, 1);
+    assert.deepEqual(w.errors, []);
+    await w.close();
+  });
 });
