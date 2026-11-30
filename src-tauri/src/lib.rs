@@ -233,6 +233,7 @@ pub fn run() {
             commands::page_set_last,
             commands::notes_dismiss,
             commands::notes_open,
+            commands::notes_set_compact,
         ]))
         .setup(|app| {
             let handle = app.handle().clone();

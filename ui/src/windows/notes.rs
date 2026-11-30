@@ -360,6 +360,15 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         });
     };
 
+    // Shrink the floating window on the project picker step and expand it back
+    // to full size for the notes list and editor.
+    Effect::new(move |_| {
+        let compact = matches!(stage.get(), Stage::Projects);
+        spawn_local(async move {
+            let _ = api::notes_set_compact(compact).await;
+        });
+    });
+
     // Project rows for Step 1: every active project + "All notes" at the end.
     let project_choices = Memo::new(move |_| {
         let q = project_query.get().trim().to_lowercase();

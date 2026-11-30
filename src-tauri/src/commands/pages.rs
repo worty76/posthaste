@@ -90,3 +90,9 @@ pub fn notes_open(app: AppHandle) -> AppResult<()> {
     windows::show_notes(&app);
     Ok(())
 }
+
+#[tauri::command]
+pub fn notes_set_compact(app: AppHandle, compact: bool) -> AppResult<()> {
+    windows::set_notes_compact(&app, compact);
+    Ok(())
+}

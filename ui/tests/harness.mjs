@@ -816,6 +816,7 @@ export async function open({
         },
         notes_dismiss: () => null,
         notes_open: () => null,
+        notes_set_compact: () => null,
         steps_add: ({ noteId, after, lines }) => {
           const list = (store.steps[noteId] ??= []);
           let rank = after ? (list.find((st) => st.id === after)?.rank ?? "") : "";

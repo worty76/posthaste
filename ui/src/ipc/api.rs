@@ -934,3 +934,12 @@ pub async fn notes_dismiss() -> Response<()> {
 pub async fn notes_open() -> Response<()> {
     invoke("notes_open", &NoArgs {}).await
 }
+
+#[derive(Serialize)]
+struct NotesSetCompact {
+    compact: bool,
+}
+
+pub async fn notes_set_compact(compact: bool) -> Response<()> {
+    invoke("notes_set_compact", &NotesSetCompact { compact }).await
+}

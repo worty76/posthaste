@@ -27,6 +27,9 @@ pub struct AppState {
     /// opened, plus whether the window has already been placed once.
     pub notes_previous_app: Mutex<Option<PreviousApp>>,
     pub notes_placed: AtomicBool,
+    /// Whether the floating Notes window is currently sized for the compact
+    /// project picker (`true`) or the full notes list / editor (`false`).
+    pub notes_compact: AtomicBool,
     pub tray_available: AtomicBool,
     /// The note the details window shows and where Esc returns to.
     pub details_target: Mutex<Option<DetailsTarget>>,
@@ -62,6 +65,7 @@ impl AppState {
             today_shown_at: Mutex::new(None),
             notes_previous_app: Mutex::new(None),
             notes_placed: AtomicBool::new(false),
+            notes_compact: AtomicBool::new(false),
             tray_available: AtomicBool::new(false),
             details_target: Mutex::new(None),
             details_placed: AtomicBool::new(false),

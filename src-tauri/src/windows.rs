@@ -44,11 +44,16 @@ const DETAILS_WIDTH: f64 = 680.0;
 const DETAILS_HEIGHT: f64 = 620.0;
 const DETAILS_MIN_WIDTH: f64 = 480.0;
 const DETAILS_MIN_HEIGHT: f64 = 420.0;
-/// Logical size of the floating Project Notes window the first time it opens.
+/// Logical size of the floating Project Notes window for the notes list and editor.
 const NOTES_WIDTH: f64 = 620.0;
 const NOTES_HEIGHT: f64 = 500.0;
 const NOTES_MIN_WIDTH: f64 = 480.0;
 const NOTES_MIN_HEIGHT: f64 = 360.0;
+/// Compact logical size when the Project Notes window is on the project picker step.
+const NOTES_PICKER_WIDTH: f64 = 440.0;
+const NOTES_PICKER_HEIGHT: f64 = 310.0;
+const NOTES_PICKER_MIN_WIDTH: f64 = 360.0;
+const NOTES_PICKER_MIN_HEIGHT: f64 = 240.0;
 /// Space between a floating window and the display edge it sits against.
 /// The window's own transparent margin adds to it.
 const EDGE_GAP: f64 = 8.0;
@@ -565,6 +570,7 @@ pub fn show_notes(app: &AppHandle) {
     *lock(&state.notes_previous_app) = previous;
 
     let first = !state.notes_placed.swap(true, Ordering::Relaxed);
+    let compact = state.notes_compact.load(Ordering::Relaxed);
     let size = state.settings().window_size;
 
     let _ = window.emit("notes-shown", ());
@@ -572,14 +578,24 @@ pub fn show_notes(app: &AppHandle) {
     let handle = app.clone();
     let result = app.run_on_main_thread(move || {
         let placed = if first {
+            let (w, h, min_w, min_h) = if compact {
+                (
+                    NOTES_PICKER_WIDTH,
+                    NOTES_PICKER_HEIGHT,
+                    NOTES_PICKER_MIN_WIDTH,
+                    NOTES_PICKER_MIN_HEIGHT,
+                )
+            } else {
+                (NOTES_WIDTH, NOTES_HEIGHT, NOTES_MIN_WIDTH, NOTES_MIN_HEIGHT)
+            };
             let placed = place_panel(
                 &handle,
                 &window,
                 CapturePosition::Center,
-                |_| scaled(NOTES_WIDTH, size),
-                scaled(NOTES_HEIGHT, size),
+                |_| scaled(w, size),
+                scaled(h, size),
             );
-            let _ = window.set_min_size(Some(LogicalSize::new(NOTES_MIN_WIDTH, NOTES_MIN_HEIGHT)));
+            let _ = window.set_min_size(Some(LogicalSize::new(min_w, min_h)));
             let _ = window.set_max_size(None::<LogicalSize<f64>>);
             placed
         } else {
@@ -607,6 +623,50 @@ pub fn show_notes(app: &AppHandle) {
     if let Err(e) = result {
         log::error!("could not schedule showing the notes window: {e}");
     }
+}
+
+/// Switches the floating Project Notes window between its compact project
+/// picker size (`compact == true`) and its full notes list / editor size
+/// (`compact == false`), keeping its horizontal center and top edge anchored.
+pub fn set_notes_compact(app: &AppHandle, compact: bool) {
+    let state = app.state::<AppState>();
+    if state.notes_compact.swap(compact, Ordering::Relaxed) == compact {
+        return;
+    }
+    let Some(window) = app.get_webview_window(NOTES) else {
+        return;
+    };
+    let size = state.settings().window_size;
+    let (w, h, min_w, min_h) = if compact {
+        (
+            scaled(NOTES_PICKER_WIDTH, size),
+            scaled(NOTES_PICKER_HEIGHT, size),
+            NOTES_PICKER_MIN_WIDTH,
+            NOTES_PICKER_MIN_HEIGHT,
+        )
+    } else {
+        (
+            scaled(NOTES_WIDTH, size),
+            scaled(NOTES_HEIGHT, size),
+            NOTES_MIN_WIDTH,
+            NOTES_MIN_HEIGHT,
+        )
+    };
+    let _ = app.run_on_main_thread(move || {
+        let anchor = window
+            .outer_position()
+            .ok()
+            .zip(window.inner_size().ok())
+            .zip(window.scale_factor().ok());
+        let _ = window.set_min_size(Some(LogicalSize::new(min_w, min_h)));
+        let _ = window.set_size(LogicalSize::new(w, h));
+        if let Some(((pos, old_size), scale)) = anchor {
+            let new_w = (w * scale).round() as i32;
+            let old_w = old_size.width as i32;
+            let new_x = pos.x + (old_w - new_w) / 2;
+            let _ = window.set_position(PhysicalPosition::new(new_x, pos.y));
+        }
+    });
 }
 
 pub fn hide_notes(app: &AppHandle, restore_focus: bool) {
