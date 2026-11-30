@@ -69,6 +69,13 @@ pub(super) fn looks_changed(app: &AppHandle) {
     let _ = app.emit("looks-changed", ());
 }
 
+pub(super) fn pages_changed(app: &AppHandle) {
+    let _ = app.emit("pages-changed", ());
+    if let Some(svc) = app.try_state::<crate::sync::SyncService>() {
+        svc.notify_note_changed();
+    }
+}
+
 /// Waits for a parented file dialog. The callback API is the one that
 /// honours the parent — the dialog sheets onto the calling window, above
 /// the floating panels — so the answer comes back over a channel instead

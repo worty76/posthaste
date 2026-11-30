@@ -5,16 +5,23 @@
 //! committed, and advances `sent_up_to` only when it receives `Ack`, so a
 //! connection dropped mid-session resumes cleanly without duplicates or skips.
 
+use std::collections::VecDeque;
+
+use posthaste_model::MAX_ATTACHMENT_BYTES;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
 use crate::sync::merge::{ApplyReport, Change, StepChange};
+use crate::sync::pages::{b64_decode, b64_encode, PageImageMeta, PageSyncRecord, BLOB_CHUNK_BYTES};
 use crate::Db;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 /// This build announces the steps capability during the handshake. An older
 /// build's serde ignores the unknown `capabilities` key on the wire.
 pub const CAP_STEPS: &str = "steps";
+/// Announces support for syncing Project Notes (`pages`) and their inline
+/// pasted images (`page_images`).
+pub const CAP_PAGES: &str = "pages";
 pub const BATCH_SIZE: usize = 500;
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024; // 1 MiB
 
@@ -44,6 +51,27 @@ pub enum Message {
     Ack {
         up_to: i64,
     },
+    /// Project notes and metadata for their pasted images (bytes are pulled on demand).
+    PagesSync {
+        pages: Vec<PageSyncRecord>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<PageImageMeta>,
+    },
+    /// Peer has all pages and needs no image blobs.
+    PagesAck,
+    /// Peer requests specific missing image blobs by ID.
+    WantPageImages {
+        ids: Vec<String>,
+    },
+    /// One chunk of a pasted image blob, base64-encoded inside JSON.
+    PageImageChunk {
+        meta: PageImageMeta,
+        offset: usize,
+        data_b64: String,
+        done: bool,
+    },
+    /// Acknowledges receipt (and SQLite commit on the final chunk) of a blob chunk.
+    PageImageChunkAck,
     Done,
     Refused {
         reason: String,
@@ -108,6 +136,13 @@ pub struct Session {
     /// The peer announced the steps capability, so it may receive step
     /// changes.
     send_steps: bool,
+    /// The peer announced the pages capability, so it may receive project notes
+    /// and pasted image blobs.
+    send_pages: bool,
+    sent_pages: bool,
+    pending_blob_ids: VecDeque<String>,
+    current_send_blob: Option<(PageImageMeta, Vec<u8>, usize)>,
+    incoming_blob: Option<(PageImageMeta, Vec<u8>)>,
     next_send_since: i64,
     in_flight_up_to: Option<i64>,
     sent_done: bool,
@@ -127,6 +162,11 @@ impl Session {
             peer_verified: false,
             peer_name: None,
             send_steps: false,
+            send_pages: false,
+            sent_pages: false,
+            pending_blob_ids: VecDeque::new(),
+            current_send_blob: None,
+            incoming_blob: None,
             next_send_since: 0,
             in_flight_up_to: None,
             sent_done: false,
@@ -178,7 +218,7 @@ impl Session {
             device_id: self.local_device.clone(),
             name: self.local_name.clone(),
             pair_secret: self.pair_secret.clone(),
-            capabilities: vec![CAP_STEPS.to_owned()],
+            capabilities: vec![CAP_STEPS.to_owned(), CAP_PAGES.to_owned()],
         }])
     }
 
@@ -243,6 +283,7 @@ impl Session {
 
                 self.peer_verified = true;
                 self.send_steps = capabilities.iter().any(|c| c == CAP_STEPS);
+                self.send_pages = capabilities.iter().any(|c| c == CAP_PAGES);
                 if !name.trim().is_empty() {
                     self.peer_name = Some(name);
                 }
@@ -292,6 +333,88 @@ impl Session {
                 self.next_send_message(db)
             }
 
+            Message::PagesSync { pages, images } => {
+                if !self.peer_verified {
+                    let reason = "missing hello".to_string();
+                    self.refused = Some(reason.clone());
+                    return Ok(vec![Message::Refused { reason }]);
+                }
+                let (applied, missing) = db.apply_pages_sync(&pages, &images, now_ms)?;
+                self.total_applied += applied;
+                db.update_peer_sync_time(&self.peer_device, now_ms)?;
+                if missing.is_empty() {
+                    Ok(vec![Message::PagesAck])
+                } else {
+                    Ok(vec![Message::WantPageImages { ids: missing }])
+                }
+            }
+
+            Message::PagesAck => {
+                if !self.peer_verified {
+                    let reason = "missing hello".to_string();
+                    self.refused = Some(reason.clone());
+                    return Ok(vec![Message::Refused { reason }]);
+                }
+                self.finish_sending(db)
+            }
+
+            Message::WantPageImages { ids } => {
+                if !self.peer_verified {
+                    let reason = "missing hello".to_string();
+                    self.refused = Some(reason.clone());
+                    return Ok(vec![Message::Refused { reason }]);
+                }
+                self.pending_blob_ids.extend(ids);
+                self.send_next_blob_chunk(db)
+            }
+
+            Message::PageImageChunk {
+                meta,
+                offset,
+                data_b64,
+                done,
+            } => {
+                if !self.peer_verified {
+                    let reason = "missing hello".to_string();
+                    self.refused = Some(reason.clone());
+                    return Ok(vec![Message::Refused { reason }]);
+                }
+                let chunk = b64_decode(&data_b64)?;
+                if offset + chunk.len() > MAX_ATTACHMENT_BYTES {
+                    let reason = "image blob exceeds size limit".to_string();
+                    self.refused = Some(reason.clone());
+                    return Ok(vec![Message::Refused { reason }]);
+                }
+                if offset == 0 {
+                    let mut buf =
+                        Vec::with_capacity((meta.size as usize).min(MAX_ATTACHMENT_BYTES));
+                    buf.extend_from_slice(&chunk);
+                    self.incoming_blob = Some((meta, buf));
+                } else if let Some((cur_meta, buf)) = self.incoming_blob.as_mut() {
+                    if cur_meta.id == meta.id && buf.len() == offset {
+                        buf.extend_from_slice(&chunk);
+                    }
+                }
+                if done {
+                    if let Some((cur_meta, bytes)) = self.incoming_blob.take() {
+                        if db.store_synced_page_image(&cur_meta, &bytes)? {
+                            self.total_applied += 1;
+                        }
+                    }
+                    db.update_peer_sync_time(&self.peer_device, now_ms)?;
+                }
+                Ok(vec![Message::PageImageChunkAck])
+            }
+
+            Message::PageImageChunkAck => {
+                if !self.peer_verified {
+                    let reason = "missing hello".to_string();
+                    self.refused = Some(reason.clone());
+                    return Ok(vec![Message::Refused { reason }]);
+                }
+                self.send_next_blob_chunk(db)
+            }
+
             Message::Done => {
                 if !self.peer_verified {
                     let reason = "missing hello".to_string();
@@ -331,6 +454,61 @@ impl Session {
                 more,
             }]);
         }
+        if self.send_pages && !self.sent_pages {
+            self.sent_pages = true;
+            let (pages, images) = db.export_pages_for_sync()?;
+            if !pages.is_empty() || !images.is_empty() {
+                return Ok(vec![Message::PagesSync { pages, images }]);
+            }
+        }
+        self.finish_sending(db)
+    }
+
+    fn send_next_blob_chunk(&mut self, db: &mut Db) -> Result<Vec<Message>> {
+        loop {
+            if self.current_send_blob.is_none() {
+                let Some(next_id) = self.pending_blob_ids.pop_front() else {
+                    return self.finish_sending(db);
+                };
+                match db.page_image_bytes(&next_id) {
+                    Ok((img, bytes)) => {
+                        let meta = PageImageMeta {
+                            id: img.id,
+                            page_id: img.page_id,
+                            mime: img.mime,
+                            size: img.size,
+                            created_at: img.created_at,
+                        };
+                        self.current_send_blob = Some((meta, bytes, 0));
+                    }
+                    // Image was deleted locally before we streamed it; skip cleanly.
+                    Err(CoreError::NotFound) => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            let Some((meta, bytes, offset)) = self.current_send_blob.as_mut() else {
+                continue;
+            };
+            let start = *offset;
+            let end = (start + BLOB_CHUNK_BYTES).min(bytes.len());
+            let data_b64 = b64_encode(&bytes[start..end]);
+            let done = end >= bytes.len();
+            let msg = Message::PageImageChunk {
+                meta: meta.clone(),
+                offset: start,
+                data_b64,
+                done,
+            };
+            if done {
+                self.current_send_blob = None;
+            } else {
+                *offset = end;
+            }
+            return Ok(vec![msg]);
+        }
+    }
+
+    fn finish_sending(&mut self, db: &mut Db) -> Result<Vec<Message>> {
         // Nothing sendable is left. With a steps-capable peer the withheld
         // marker has served its purpose once everything was acknowledged.
         self.sent_done = true;

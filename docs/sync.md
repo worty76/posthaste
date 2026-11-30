@@ -88,10 +88,11 @@ by default** under **Settings → Devices**.
 ## 5. Scope (Current Experimental Version)
 
 - **Synced:** notes and their text/status fields (`content`, `details`,
-  `category` / project name, `status`, `later`, `deleted`, `purged`), and steps
-  (text, done, rank, deleted) when the other computer runs a version that has
-  them. Syncing a note with a project ensures that project exists on the
-  receiving computer.
+  `category` / project name, `status`, `later`, `deleted`, `purged`), steps
+  (text, done, rank, deleted), and Project Notes (`pages`) along with their
+  inline pasted images (`page_images`, streamed in 256 KiB chunks on demand)
+  when the other computer runs a version that has them. Syncing a note or
+  project note ensures its project exists on the receiving computer.
 - **Not synced yet:** project colour and project archive status (kept per
-  computer for now), attachments, looks and look images, settings, and unsaved
-  drafts.
+  computer for now), Note details file attachments, looks and look images,
+  settings, and unsaved drafts.

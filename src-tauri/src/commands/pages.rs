@@ -2,8 +2,9 @@
 
 use posthaste_core::{Page, PageImage, PagesSnapshot};
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
+use super::pages_changed;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::windows;
@@ -35,7 +36,7 @@ pub fn page_create(
 ) -> AppResult<Page> {
     let page = state
         .with_db(|db| db.create_page(&title, &body, project.as_deref(), category.as_deref()))?;
-    let _ = app.emit("pages-changed", ());
+    pages_changed(&app);
     Ok(page)
 }
 
@@ -52,7 +53,7 @@ pub fn page_update(
     let page = state.with_db(|db| {
         db.update_page(&id, &title, &body, project.as_deref(), category.as_deref())
     })?;
-    let _ = app.emit("pages-changed", ());
+    pages_changed(&app);
     Ok(page)
 }
 
@@ -64,14 +65,14 @@ pub fn page_set_pinned(
     pinned: bool,
 ) -> AppResult<Page> {
     let page = state.with_db(|db| db.set_page_pinned(&id, pinned))?;
-    let _ = app.emit("pages-changed", ());
+    pages_changed(&app);
     Ok(page)
 }
 
 #[tauri::command]
 pub fn page_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> AppResult<()> {
     state.with_db(|db| db.delete_page(&id))?;
-    let _ = app.emit("pages-changed", ());
+    pages_changed(&app);
     Ok(())
 }
 
@@ -105,6 +106,7 @@ pub fn page_images_list(state: State<'_, AppState>, page_id: String) -> AppResul
 
 #[tauri::command]
 pub fn page_image_add_bytes(
+    app: AppHandle,
     state: State<'_, AppState>,
     request: Request<'_>,
 ) -> AppResult<PageImage> {
@@ -121,7 +123,9 @@ pub fn page_image_add_bytes(
     };
     let page_id = header("x-page-id");
     let mime = header("x-mime");
-    state.with_db(|db| db.add_page_image(&page_id, &mime, bytes))
+    let img = state.with_db(|db| db.add_page_image(&page_id, &mime, bytes))?;
+    pages_changed(&app);
+    Ok(img)
 }
 
 #[tauri::command]
@@ -131,6 +135,8 @@ pub fn page_image_bytes(state: State<'_, AppState>, id: String) -> AppResult<Res
 }
 
 #[tauri::command]
-pub fn page_image_remove(state: State<'_, AppState>, id: String) -> AppResult<()> {
-    state.with_db(|db| db.remove_page_image(&id))
+pub fn page_image_remove(app: AppHandle, state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.with_db(|db| db.remove_page_image(&id))?;
+    pages_changed(&app);
+    Ok(())
 }
