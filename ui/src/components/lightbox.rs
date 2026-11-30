@@ -1,5 +1,7 @@
-//! In-app full-size image viewer overlay. Never launches an external app.
+//! In-app full-size image viewer overlay with zoom and click-and-drag panning.
+//! Never launches an external app.
 
+use leptos::html;
 use leptos::prelude::*;
 use posthaste_i18n::key;
 
@@ -13,6 +15,15 @@ pub struct LightboxItem {
     pub label: String,
 }
 
+#[derive(Clone, Copy)]
+struct DragState {
+    start_x: i32,
+    start_y: i32,
+    scroll_left: i32,
+    scroll_top: i32,
+    moved: bool,
+}
+
 #[component]
 pub fn ImageLightbox(
     #[prop(into)] items: Signal<Vec<LightboxItem>>,
@@ -20,11 +31,18 @@ pub fn ImageLightbox(
     i18n: I18n,
 ) -> impl IntoView {
     let zoom = RwSignal::new(100u16);
+    let panning = RwSignal::new(false);
+    let stage_ref = NodeRef::<html::Div>::new();
+    let drag = StoredValue::new(Option::<DragState>::None);
+    let suppress_click = StoredValue::new(false);
 
-    // Reset zoom whenever the active image changes or the viewer closes.
+    // Reset zoom and drag state whenever the active image changes or closes.
     Effect::new(move |_| {
         let _ = index.get();
         zoom.set(100);
+        panning.set(false);
+        drag.set_value(None);
+        suppress_click.set_value(false);
     });
 
     let step = move |delta: isize| {
@@ -37,6 +55,31 @@ pub fn ImageLightbox(
             index.set(Some(next));
         }
     };
+
+    let _mousemove =
+        window_event_listener(leptos::ev::mousemove, move |ev: web_sys::MouseEvent| {
+            let Some(mut st) = drag.get_value() else {
+                return;
+            };
+            let dx = ev.client_x() - st.start_x;
+            let dy = ev.client_y() - st.start_y;
+            if dx.abs() > 3 || dy.abs() > 3 {
+                st.moved = true;
+                drag.set_value(Some(st));
+            }
+            if let Some(stage) = stage_ref.get_untracked() {
+                stage.set_scroll_left(st.scroll_left - dx);
+                stage.set_scroll_top(st.scroll_top - dy);
+            }
+        });
+
+    let _mouseup = window_event_listener(leptos::ev::mouseup, move |_| {
+        if let Some(st) = drag.get_value() {
+            suppress_click.set_value(st.moved);
+            drag.set_value(None);
+            panning.set(false);
+        }
+    });
 
     let _keydown = window_event_listener(leptos::ev::keydown, move |ev: web_sys::KeyboardEvent| {
         if index.get_untracked().is_none() {
@@ -90,7 +133,13 @@ pub fn ImageLightbox(
                     role="dialog"
                     aria-modal="true"
                     aria-label=label.clone()
-                    on:click=move |_| index.set(None)
+                    on:click=move |_| {
+                        if suppress_click.get_value() {
+                            suppress_click.set_value(false);
+                            return;
+                        }
+                        index.set(None);
+                    }
                 >
                     <div class="lightbox__bar" on:click=move |ev| ev.stop_propagation()>
                         <div class="lightbox__meta">
@@ -101,10 +150,26 @@ pub fn ImageLightbox(
                             <Button
                                 variant=Variant::Quiet
                                 on_click=move |()| {
+                                    zoom.update(|z| *z = z.saturating_sub(50).max(100));
+                                }
+                            >
+                                "−"
+                            </Button>
+                            <Button
+                                variant=Variant::Quiet
+                                on_click=move |()| {
                                     zoom.update(|z| *z = if *z > 100 { 100 } else { 200 });
                                 }
                             >
                                 {move || format!("{}%", zoom.get())}
+                            </Button>
+                            <Button
+                                variant=Variant::Quiet
+                                on_click=move |()| {
+                                    zoom.update(|z| *z = (*z + 50).min(300));
+                                }
+                            >
+                                "+"
                             </Button>
                             <Button
                                 variant=Variant::Quiet
@@ -116,7 +181,11 @@ pub fn ImageLightbox(
                         </div>
                     </div>
 
-                    <div class="lightbox__stage">
+                    <div
+                        node_ref=stage_ref
+                        class="lightbox__stage"
+                        class:is-panning=move || panning.get()
+                    >
                         {(total > 1).then(|| view! {
                             <button
                                 type="button"
@@ -133,10 +202,32 @@ pub fn ImageLightbox(
                         <img
                             class="lightbox__img"
                             data-zoom=move || zoom.get().to_string()
+                            draggable="false"
                             src=src
                             alt=label.clone()
+                            on:mousedown=move |ev: web_sys::MouseEvent| {
+                                if ev.button() != 0 || zoom.get_untracked() <= 100 {
+                                    return;
+                                }
+                                ev.prevent_default();
+                                ev.stop_propagation();
+                                if let Some(stage) = stage_ref.get_untracked() {
+                                    drag.set_value(Some(DragState {
+                                        start_x: ev.client_x(),
+                                        start_y: ev.client_y(),
+                                        scroll_left: stage.scroll_left(),
+                                        scroll_top: stage.scroll_top(),
+                                        moved: false,
+                                    }));
+                                    panning.set(true);
+                                }
+                            }
                             on:click=move |ev| {
                                 ev.stop_propagation();
+                                if suppress_click.get_value() {
+                                    suppress_click.set_value(false);
+                                    return;
+                                }
                                 zoom.update(|z| *z = if *z > 100 { 100 } else { 200 });
                             }
                         />

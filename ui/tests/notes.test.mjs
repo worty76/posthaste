@@ -151,9 +151,12 @@ describe("floating project notes window", () => {
       "editor loaded",
     );
 
-    // Dispatch a synthetic paste event carrying a 1x1 PNG image.
+    // Dispatch a synthetic paste event carrying a valid 1x1 PNG image.
     await w.page.evaluate(() => {
-      const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+      const b64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      const bin = atob(b64);
+      const png = Uint8Array.from(bin, (c) => c.charCodeAt(0));
       const file = new File([png], "shot.png", { type: "image/png" });
       const dt = new DataTransfer();
       dt.items.add(file);
@@ -166,14 +169,14 @@ describe("floating project notes window", () => {
     });
 
     await eventually(
-      () => w.page.locator(".notes-win__img-tile").count(),
+      () => w.page.locator(".notes-win__inline-img").count(),
       (n) => n === 1,
-      "pasted image thumbnail rendered",
+      "pasted image rendered inline inside note content",
     );
     assert.equal((await w.mock.calls("page_image_add_bytes")).length, 1);
 
-    // Click thumbnail -> opens in-app lightbox.
-    await w.page.locator(".notes-win__img-btn").click();
+    // Click inline image -> opens in-app lightbox.
+    await w.page.locator(".notes-win__inline-img-btn").click();
     await eventually(
       () => w.page.locator(".lightbox__img").count(),
       (n) => n === 1,
@@ -189,10 +192,10 @@ describe("floating project notes window", () => {
     );
     assert.equal((await w.mock.calls("notes_dismiss")).length, 0);
 
-    // Remove button deletes the pasted image.
+    // Remove button deletes the inline image.
     await w.page.locator(".notes-win__img-remove").click({ force: true });
     await eventually(
-      () => w.page.locator(".notes-win__img-tile").count(),
+      () => w.page.locator(".notes-win__inline-img").count(),
       (n) => n === 0,
       "image removed",
     );

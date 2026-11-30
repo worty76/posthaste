@@ -60,8 +60,8 @@ export const SYNC_VIDEO = {
     release body (commit subjects) in the changelog. */
 export const RELEASE_NOTES: Record<string, string[]> = {
   "0.8.2": [
-    "Paste images directly into Project Notes with ⌘V / Ctrl+V: screenshots and copied images appear as a clean thumbnail strip right below your note text, stored locally in Posthaste with no file picker needed.",
-    "In-app image viewer (lightbox) in both Project Notes and Note details: click any image to inspect it full-size inside Posthaste — zoom with click or +/-/0, step between images with ←/→, and close with Esc without ever opening an external app.",
+    "Paste images directly into Project Notes with ⌘V / Ctrl+V: screenshots and copied images appear inline right at your cursor between paragraphs, stored locally in Posthaste with no file picker needed.",
+    "In-app image viewer (lightbox) in both Project Notes and Note details: click any image to inspect it full-size inside Posthaste — zoom with click or +/-/0, drag to pan around zoomed images, step with ←/→, and close with Esc without ever opening an external app.",
   ],
   "0.8.1": [
     "Optional categories for Project Notes: label any note (Idea, Spec, Meeting, Ops, or your own) with autocomplete from existing categories and jump straight to the category field with ⌘T / Ctrl+T.",
