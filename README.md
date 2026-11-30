@@ -86,6 +86,7 @@ you turn on AI polish or experimental device sync yourself.
 | Capture a note | ⌘⇧Space | Ctrl+Shift+Space |
 | Open the inbox | ⌘⌃N | Ctrl+Alt+N |
 | See today's notes | ⌘⌃G | Ctrl+Alt+G |
+| Project notes | ⌘⌃O | Ctrl+Alt+O |
 
 In the capture window: Enter saves, Shift+Enter adds a line, Ctrl/⌘+Enter saves
 and starts another, Ctrl/⌘+1–9 toggles active projects, Ctrl/⌘+P opens the

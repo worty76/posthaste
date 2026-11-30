@@ -18,17 +18,27 @@ export function useOs(): Os | null {
 }
 
 /** The app's default shortcuts (README, Shortcuts table). */
-export const SHORTCUTS: Record<Os, { capture: string[]; today: string[]; inbox: string[] }> = {
-  mac: { capture: ["⌘", "⇧", "Space"], today: ["⌘", "⌃", "G"], inbox: ["⌘", "⌃", "N"] },
+export const SHORTCUTS: Record<
+  Os,
+  { capture: string[]; today: string[]; inbox: string[]; notes: string[] }
+> = {
+  mac: {
+    capture: ["⌘", "⇧", "Space"],
+    today: ["⌘", "⌃", "G"],
+    inbox: ["⌘", "⌃", "N"],
+    notes: ["⌘", "⌃", "O"],
+  },
   windows: {
     capture: ["Ctrl", "Shift", "Space"],
     today: ["Ctrl", "Alt", "G"],
     inbox: ["Ctrl", "Alt", "N"],
+    notes: ["Ctrl", "Alt", "O"],
   },
   linux: {
     capture: ["Ctrl", "Shift", "Space"],
     today: ["Ctrl", "Alt", "G"],
     inbox: ["Ctrl", "Alt", "N"],
+    notes: ["Ctrl", "Alt", "O"],
   },
 };
 
