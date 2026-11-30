@@ -54,8 +54,22 @@ pub fn parse_body_blocks(body: &str, next_key: &mut u64) -> Vec<EditorBlock> {
             continue;
         }
 
-        if trimmed.starts_with("```") {
-            // Find the matching closing fence; if none exists, treat as plain text.
+        if let Some(rest) = trimmed.strip_prefix("```") {
+            // Single-line fence: ```cmd```
+            if let Some(inline) = rest.strip_suffix("```").filter(|s| !s.trim().is_empty()) {
+                out.push(EditorBlock {
+                    key: alloc(),
+                    kind: BlockKind::Text(text_buf.join("\n")),
+                });
+                text_buf.clear();
+                out.push(EditorBlock {
+                    key: alloc(),
+                    kind: BlockKind::Code(inline.trim().to_owned()),
+                });
+                i += 1;
+                continue;
+            }
+            // Multi-line fence: find matching closing ```; if none exists, treat as plain text.
             if let Some(end_rel) = lines[i + 1..].iter().position(|l| l.trim() == "```") {
                 out.push(EditorBlock {
                     key: alloc(),
@@ -205,20 +219,32 @@ pub fn detect_pasted_command(raw: &str) -> Option<String> {
         return None;
     }
 
-    // 1. Explicit markdown code fence.
+    // 1. Explicit markdown code fence (multi-line ```lang\n...\n``` or single-line ```cmd```).
     if let Some(rest) = trimmed.strip_prefix("```") {
-        if let Some(after_lang) = rest.find('\n') {
-            let body = &rest[after_lang + 1..];
-            if let Some(inner) = body.strip_suffix("```") {
-                let cleaned = inner.trim_end_matches('\n').trim_end();
-                if !cleaned.is_empty() {
-                    return Some(cleaned.to_owned());
-                }
+        if let Some(inner) = rest.strip_suffix("```") {
+            let cleaned = if let Some(after_lang) = inner.find('\n') {
+                inner[after_lang + 1..].trim_end_matches('\n').trim_end()
+            } else {
+                inner.trim()
+            };
+            if !cleaned.is_empty() {
+                return Some(cleaned.to_owned());
             }
         }
     }
 
-    let lines: Vec<&str> = trimmed.lines().collect();
+    // 1b. Single-backtick wrapped command (`npm run dev`).
+    let candidate = if let Some(inner) = trimmed
+        .strip_prefix('`')
+        .and_then(|s| s.strip_suffix('`'))
+        .filter(|s| !s.contains('`') && !s.trim().is_empty())
+    {
+        inner.trim()
+    } else {
+        trimmed
+    };
+
+    let lines: Vec<&str> = candidate.lines().collect();
     if lines.len() > 25 {
         return None;
     }
@@ -255,6 +281,7 @@ pub fn detect_pasted_command(raw: &str) -> Option<String> {
     }
     let has_env_prefix = cmd_idx > 0 && cmd_idx < tokens.len();
     let cmd = *tokens.get(cmd_idx)?;
+    let cmd_lower = cmd.to_ascii_lowercase();
     let next_tok = tokens.get(cmd_idx + 1).copied();
 
     // Direct executable path (`./script.sh`, `/usr/local/bin/...`).
@@ -263,20 +290,20 @@ pub fn detect_pasted_command(raw: &str) -> Option<String> {
         || cmd.starts_with("/usr/")
         || cmd.starts_with("/bin/")
     {
-        return Some(trimmed.to_owned());
+        return Some(candidate.to_owned());
     }
 
-    // Unambiguous CLI tool.
-    if STRONG_CLIS.contains(&cmd) {
+    // Unambiguous CLI tool (case-insensitive for auto-capitalized pastes like `Npm run dev`).
+    if STRONG_CLIS.contains(&cmd_lower.as_str()) {
         if next_tok.is_some_and(|t| ENGLISH_AUX.contains(&t.to_ascii_lowercase().as_str())) {
             return None;
         }
-        return Some(trimmed.to_owned());
+        return Some(candidate.to_owned());
     }
 
     // `FOO=bar <cmd>` with at least one command token after the assignment.
     if has_env_prefix {
-        return Some(trimmed.to_owned());
+        return Some(candidate.to_owned());
     }
 
     let has_cli_signal = first.contains(" --")
@@ -289,15 +316,15 @@ pub fn detect_pasted_command(raw: &str) -> Option<String> {
         || first.contains('~');
 
     // Ambiguous shell command + concrete CLI signal.
-    if AMBIGUOUS_CLIS.contains(&cmd) && has_cli_signal {
-        return Some(trimmed.to_owned());
+    if AMBIGUOUS_CLIS.contains(&cmd_lower.as_str()) && has_cli_signal {
+        return Some(candidate.to_owned());
     }
 
     // Shell chaining (`&&`, `||`, `|`) combined with flags/paths.
-    if (trimmed.contains(" && ") || trimmed.contains(" || ") || trimmed.contains(" | "))
-        && (trimmed.contains(" -") || trimmed.contains('/'))
+    if (candidate.contains(" && ") || candidate.contains(" || ") || candidate.contains(" | "))
+        && (candidate.contains(" -") || candidate.contains('/'))
     {
-        return Some(trimmed.to_owned());
+        return Some(candidate.to_owned());
     }
 
     None
@@ -340,6 +367,18 @@ mod tests {
         assert_eq!(
             detect_pasted_command("```bash\ndocker compose up -d\n```").as_deref(),
             Some("docker compose up -d")
+        );
+        assert_eq!(
+            detect_pasted_command("```Npm run dev```").as_deref(),
+            Some("Npm run dev")
+        );
+        assert_eq!(
+            detect_pasted_command("`npm run dev`").as_deref(),
+            Some("npm run dev")
+        );
+        assert_eq!(
+            detect_pasted_command("Npm run dev").as_deref(),
+            Some("Npm run dev")
         );
         assert_eq!(
             detect_pasted_command("./scripts/e2e-linux.sh").as_deref(),

@@ -1295,11 +1295,27 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                                                 on:input=move |ev| {
                                                                     let val = event_target_value(&ev);
                                                                     track_caret(ev.unchecked_into());
-                                                                    blocks.update(|bs| {
-                                                                        if let Some(slot) = bs.iter_mut().find(|b| b.key == block_key) {
-                                                                            slot.kind = BlockKind::Text(val);
+                                                                    let mut expanded = false;
+                                                                    if val.contains("```") {
+                                                                        let mut k = next_block_key.get_value();
+                                                                        let sub = parse_body_blocks(&val, &mut k);
+                                                                        if sub.len() > 1 {
+                                                                            next_block_key.set_value(k);
+                                                                            blocks.update(|bs| {
+                                                                                if let Some(pos) = bs.iter().position(|b| b.key == block_key) {
+                                                                                    bs.splice(pos..=pos, sub);
+                                                                                }
+                                                                            });
+                                                                            expanded = true;
                                                                         }
-                                                                    });
+                                                                    }
+                                                                    if !expanded {
+                                                                        blocks.update(|bs| {
+                                                                            if let Some(slot) = bs.iter_mut().find(|b| b.key == block_key) {
+                                                                                slot.kind = BlockKind::Text(val);
+                                                                            }
+                                                                        });
+                                                                    }
                                                                     let joined = blocks.with_untracked(|bs| join_body_blocks(bs));
                                                                     draft_body.set(joined);
                                                                     schedule_save();
