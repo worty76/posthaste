@@ -152,3 +152,70 @@ fn frames_over_the_size_limit_are_refused() {
     assert!(check_frame_len(MAX_FRAME_BYTES + 1).is_err());
     assert!(check_frame_len(MAX_FRAME_BYTES).is_ok());
 }
+
+#[test]
+fn project_notes_and_multi_chunk_images_sync_both_ways() {
+    let mut a = Db::open_in_memory().unwrap();
+    let mut b = Db::open_in_memory().unwrap();
+    a.set_sync_device_id("dev-a").unwrap();
+    b.set_sync_device_id("dev-b").unwrap();
+    a.upsert_peer("dev-b", "B", &[], 100).unwrap();
+    b.upsert_peer("dev-a", "A", &[], 100).unwrap();
+
+    // 600 KiB image on A spans 3 chunks of 256 KiB.
+    let big_bytes: Vec<u8> = (0..(600 * 1024)).map(|i| (i % 251) as u8).collect();
+    let page_a = a
+        .create_page_at(
+            "Architecture",
+            "See diagram",
+            Some("Posthaste"),
+            Some("Spec"),
+            1_000,
+        )
+        .unwrap();
+    let img_a = a
+        .add_page_image_at(&page_a.id, "image/png", &big_bytes, 1_100)
+        .unwrap();
+
+    // Smaller image on B.
+    let small_bytes = vec![137u8, 80, 78, 71, 13, 10, 26, 10, 42, 99];
+    let page_b = b
+        .create_page_at(
+            "Release checklist",
+            "Verify installers",
+            Some("Posthaste"),
+            Some("Ops"),
+            2_000,
+        )
+        .unwrap();
+    let img_b = b
+        .add_page_image_at(&page_b.id, "image/webp", &small_bytes, 2_100)
+        .unwrap();
+
+    let mut sa = Session::new("dev-a", "dev-b");
+    let mut sb = Session::new("dev-b", "dev-a");
+    drive_sessions(&mut a, &mut b, &mut sa, &mut sb, 3_000, None);
+    assert!(sa.is_finished());
+    assert!(sb.is_finished());
+
+    // Both devices now have both pages and exact image bytes.
+    assert_eq!(a.list_pages(None, None).unwrap().len(), 2);
+    assert_eq!(b.list_pages(None, None).unwrap().len(), 2);
+
+    let (got_meta_a, got_bytes_a) = b.page_image_bytes(&img_a.id).unwrap();
+    assert_eq!(got_meta_a.page_id, page_a.id);
+    assert_eq!(got_meta_a.mime, "image/png");
+    assert_eq!(got_bytes_a, big_bytes);
+
+    let (got_meta_b, got_bytes_b) = a.page_image_bytes(&img_b.id).unwrap();
+    assert_eq!(got_meta_b.page_id, page_b.id);
+    assert_eq!(got_meta_b.mime, "image/webp");
+    assert_eq!(got_bytes_b, small_bytes);
+
+    // A follow-up sync applies 0 new records (no duplicate blobs re-transferred).
+    let mut sa2 = Session::new("dev-a", "dev-b");
+    let mut sb2 = Session::new("dev-b", "dev-a");
+    drive_sessions(&mut a, &mut b, &mut sa2, &mut sb2, 4_000, None);
+    assert_eq!(sa2.total_applied(), 0);
+    assert_eq!(sb2.total_applied(), 0);
+}

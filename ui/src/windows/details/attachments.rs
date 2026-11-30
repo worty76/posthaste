@@ -188,6 +188,45 @@ impl Details {
     }
 
     pub(super) fn open_file(self, attachment: &Attachment) {
+        if Kind::of(&attachment.mime) == Kind::Image {
+            let id = attachment.id.clone();
+            let mime = attachment.mime.clone();
+            let open_if_ready = move || -> bool {
+                let previews = self.previews.get_untracked();
+                let list = self.detail.with_untracked(|d| {
+                    d.as_ref()
+                        .map(|d| d.attachments.clone())
+                        .unwrap_or_default()
+                });
+                let loaded_ids: Vec<String> = list
+                    .into_iter()
+                    .filter(|a| previews.get(&a.id).and_then(|v| v.as_ref()).is_some())
+                    .map(|a| a.id)
+                    .collect();
+                if let Some(pos) = loaded_ids.iter().position(|x| x == &id) {
+                    self.lightbox.set(Some(pos));
+                    true
+                } else {
+                    false
+                }
+            };
+            if open_if_ready() {
+                return;
+            }
+            let id_fetch = attachment.id.clone();
+            spawn_local(async move {
+                match api::attachment_preview(&id_fetch).await {
+                    Ok(bytes) => {
+                        self.previews.update(|p| {
+                            p.insert(id_fetch, Some(data_url(&bytes, &mime)));
+                        });
+                        let _ = open_if_ready();
+                    }
+                    Err(error) => self.fail(error),
+                }
+            });
+            return;
+        }
         let id = attachment.id.clone();
         spawn_local(async move {
             if let Err(error) = api::attachment_open(&id).await {

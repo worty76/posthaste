@@ -1,7 +1,9 @@
 //! Storage for timeless project notes (`pages`), separate from the daily
 //! to-do loop.
 
-use posthaste_model::{Page, MAX_DETAILS_CHARS};
+use posthaste_model::{
+    Page, PageImage, MAX_ATTACHMENTS_PER_NOTE, MAX_ATTACHMENT_BYTES, MAX_DETAILS_CHARS,
+};
 use rusqlite::{params, OptionalExtension};
 use uuid::Uuid;
 
@@ -244,6 +246,125 @@ impl Db {
         )?;
         Ok(())
     }
+
+    pub fn add_page_image(&mut self, page_id: &str, mime: &str, bytes: &[u8]) -> Result<PageImage> {
+        self.add_page_image_at(page_id, mime, bytes, now_ms())
+    }
+
+    pub fn add_page_image_at(
+        &mut self,
+        page_id: &str,
+        mime: &str,
+        bytes: &[u8],
+        now: i64,
+    ) -> Result<PageImage> {
+        if bytes.is_empty() {
+            return Err(CoreError::AttachmentEmpty);
+        }
+        if bytes.len() > MAX_ATTACHMENT_BYTES {
+            return Err(CoreError::AttachmentTooLarge {
+                size_mb: format!("{:.1}", bytes.len() as f64 / (1024.0 * 1024.0)),
+            });
+        }
+        let mime = clean_image_mime(mime);
+        let tx = self.conn_mut().transaction()?;
+        let live: Option<i64> = tx
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM page_images WHERE page_id = ?1)
+                 FROM pages WHERE id = ?1 AND deleted_at IS NULL",
+                [page_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(count) = live else {
+            return Err(CoreError::NotFound);
+        };
+        if count as usize >= MAX_ATTACHMENTS_PER_NOTE {
+            return Err(CoreError::TooManyAttachments);
+        }
+        let image = PageImage {
+            id: Uuid::now_v7().to_string(),
+            page_id: page_id.to_string(),
+            mime,
+            size: bytes.len() as u64,
+            created_at: now,
+        };
+        tx.execute(
+            "INSERT INTO page_images (id, page_id, mime, size, data, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                image.id,
+                image.page_id,
+                image.mime,
+                image.size as i64,
+                bytes,
+                now
+            ],
+        )?;
+        tx.execute(
+            "UPDATE pages SET updated_at = ?1 WHERE id = ?2",
+            params![now, page_id],
+        )?;
+        tx.commit()?;
+        Ok(image)
+    }
+
+    pub fn list_page_images(&self, page_id: &str) -> Result<Vec<PageImage>> {
+        let mut stmt = self.conn().prepare_cached(
+            "SELECT i.id, i.page_id, i.mime, i.size, i.created_at
+             FROM page_images i
+             JOIN pages p ON p.id = i.page_id
+             WHERE i.page_id = ?1 AND p.deleted_at IS NULL
+             ORDER BY i.created_at, i.id",
+        )?;
+        let rows = stmt
+            .query_map([page_id], page_image_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn page_image_bytes(&self, id: &str) -> Result<(PageImage, Vec<u8>)> {
+        self.conn()
+            .query_row(
+                "SELECT i.id, i.page_id, i.mime, i.size, i.created_at, i.data
+                 FROM page_images i
+                 JOIN pages p ON p.id = i.page_id
+                 WHERE i.id = ?1 AND p.deleted_at IS NULL",
+                [id],
+                |r| Ok((page_image_from_row(r)?, r.get(5)?)),
+            )
+            .optional()?
+            .ok_or(CoreError::NotFound)
+    }
+
+    pub fn remove_page_image(&mut self, id: &str) -> Result<()> {
+        let changed = self
+            .conn()
+            .execute("DELETE FROM page_images WHERE id = ?1", [id])?;
+        if changed == 0 {
+            return Err(CoreError::NotFound);
+        }
+        Ok(())
+    }
+}
+
+fn clean_image_mime(raw: &str) -> String {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.starts_with("image/") && trimmed.len() <= 64 {
+        trimmed
+    } else {
+        "image/png".to_string()
+    }
+}
+
+fn page_image_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PageImage> {
+    Ok(PageImage {
+        id: r.get(0)?,
+        page_id: r.get(1)?,
+        mime: r.get(2)?,
+        size: r.get::<_, i64>(3)?.max(0) as u64,
+        created_at: r.get(4)?,
+    })
 }
 
 #[cfg(test)]
@@ -327,5 +448,24 @@ mod tests {
         );
         db.clear_project_at("HibiApp", 5_300).unwrap();
         assert_eq!(db.get_page(&a.id).unwrap().project, None);
+        // Deleting a page hides its images from lookups.
+        let img_page = db
+            .create_page_at("With shots", "", Some("Posthaste"), None, 6_000)
+            .unwrap();
+        let img = db
+            .add_page_image_at(&img_page.id, "image/png", &[137, 80, 78, 71], 6_100)
+            .unwrap();
+        assert_eq!(img.mime, "image/png");
+        assert_eq!(img.size, 4);
+        assert_eq!(db.list_page_images(&img_page.id).unwrap().len(), 1);
+        let (meta, bytes) = db.page_image_bytes(&img.id).unwrap();
+        assert_eq!(meta.id, img.id);
+        assert_eq!(bytes, vec![137, 80, 78, 71]);
+        db.remove_page_image(&img.id).unwrap();
+        assert!(db.list_page_images(&img_page.id).unwrap().is_empty());
+        assert!(matches!(
+            db.add_page_image_at(&img_page.id, "image/png", &[], 6_200),
+            Err(CoreError::AttachmentEmpty)
+        ));
     }
 }

@@ -234,6 +234,10 @@ pub fn run() {
             commands::notes_dismiss,
             commands::notes_open,
             commands::notes_set_compact,
+            commands::page_images_list,
+            commands::page_image_add_bytes,
+            commands::page_image_bytes,
+            commands::page_image_remove,
         ]))
         .setup(|app| {
             let handle = app.handle().clone();

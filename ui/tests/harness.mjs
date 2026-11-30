@@ -817,6 +817,33 @@ export async function open({
         notes_dismiss: () => null,
         notes_open: () => null,
         notes_set_compact: () => null,
+        page_images_list: ({ pageId }) =>
+          (store.pageImages ?? []).filter((img) => img.page_id === pageId),
+        page_image_add_bytes: (bytes, options) => {
+          const header = (name) => decodeURIComponent(options.headers[name] ?? "");
+          const page_id = header("x-page-id");
+          const mime = header("x-mime") || "image/png";
+          mock.calls.at(-1).args = { headers: options.headers, size: bytes.length };
+          const list = (store.pageImages ??= []);
+          const id = `pimg-${list.length + 1}`;
+          const img = {
+            id,
+            page_id,
+            mime,
+            size: bytes.length,
+            created_at: Date.now(),
+          };
+          list.push(img);
+          (store.pageImageBytes ??= {})[id] = Array.from(bytes);
+          return img;
+        },
+        page_image_bytes: ({ id }) =>
+          new Uint8Array((store.pageImageBytes ?? {})[id] ?? [137, 80, 78, 71]).buffer,
+        page_image_remove: ({ id }) => {
+          store.pageImages = (store.pageImages ?? []).filter((img) => img.id !== id);
+          if (store.pageImageBytes) delete store.pageImageBytes[id];
+          return null;
+        },
         steps_add: ({ noteId, after, lines }) => {
           const list = (store.steps[noteId] ??= []);
           let rank = after ? (list.find((st) => st.id === after)?.rank ?? "") : "";

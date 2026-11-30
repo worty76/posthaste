@@ -5,7 +5,7 @@
 use posthaste_model::{
     AiOverview, AppInfo, AssetRef, AttachReport, Attachment, CommandError, Counts, DataInfo,
     DayMark, DetailsFrom, DetailsTarget, Draft, Glance, ImportReport, LookFilePreview, LookSummary,
-    NewStep, Note, NoteDetail, NoteQuery, Page, PagesSnapshot, Project, ResolvedLook,
+    NewStep, Note, NoteDetail, NoteQuery, Page, PageImage, PagesSnapshot, Project, ResolvedLook,
     ResolvedScene, SceneEdit, Settings, SettingsState, Status, Step, SyncDevice, SyncStatus,
     ThemeEdit, TrashedNote, UpdateInfo,
 };
@@ -942,4 +942,27 @@ struct NotesSetCompact {
 
 pub async fn notes_set_compact(compact: bool) -> Response<()> {
     invoke("notes_set_compact", &NotesSetCompact { compact }).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageId<'a> {
+    page_id: &'a str,
+}
+
+pub async fn page_images_list(page_id: &str) -> Response<Vec<PageImage>> {
+    invoke("page_images_list", &PageId { page_id }).await
+}
+
+pub async fn page_image_add_bytes(page_id: &str, mime: &str, bytes: &[u8]) -> Response<PageImage> {
+    let headers = [("x-page-id", page_id), ("x-mime", mime)];
+    invoke_with_bytes("page_image_add_bytes", bytes, &headers).await
+}
+
+pub async fn page_image_bytes(id: &str) -> Response<Vec<u8>> {
+    invoke_for_bytes("page_image_bytes", &ById { id }).await
+}
+
+pub async fn page_image_remove(id: &str) -> Response<()> {
+    invoke("page_image_remove", &ById { id }).await
 }

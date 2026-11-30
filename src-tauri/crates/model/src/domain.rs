@@ -76,6 +76,17 @@ pub struct Page {
     pub updated_at: i64,
 }
 
+/// An image pasted directly into a project note. Bytes live in SQLite and are
+/// read on demand, never bundled with the page list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageImage {
+    pub id: String,
+    pub page_id: String,
+    pub mime: String,
+    pub size: u64,
+    pub created_at: i64,
+}
+
 /// Largest file that can be attached to a note.
 pub const MAX_ATTACHMENT_BYTES: usize = 15 * 1024 * 1024;
 /// Most files one note can hold.

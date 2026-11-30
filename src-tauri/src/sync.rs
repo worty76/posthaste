@@ -388,6 +388,7 @@ impl SyncService {
                 self.set_error(None);
                 if outcome.applied > 0 {
                     let _ = app.emit("notes-changed", ());
+                    let _ = app.emit("pages-changed", ());
                 }
                 emit_sync_changed(app);
                 Ok(SyncDevice {
@@ -780,6 +781,7 @@ fn spawn_accept_loop(
                                             Net::short_id(&remote_id)
                                         );
                                         let _ = app_c.emit("notes-changed", ());
+                                        let _ = app_c.emit("pages-changed", ());
                                     }
                                     emit_sync_changed(&app_c);
                                 }
@@ -960,6 +962,7 @@ async fn sync_all_peers(
                     lock(online_peers).insert(peer.device_id.clone());
                     if outcome.applied > 0 {
                         let _ = app.emit("notes-changed", ());
+                        let _ = app.emit("pages-changed", ());
                     }
                 }
             }

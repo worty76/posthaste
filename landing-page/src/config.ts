@@ -10,12 +10,12 @@ export interface Download {
 
 export type Platform = "mac" | "windows" | "linux";
 
-const RELEASE = "https://github.com/worty76/posthaste/releases/download/v0.8.1";
+const RELEASE = "https://github.com/worty76/posthaste/releases/download/v0.8.2";
 
 export const PRODUCT = {
   name: "Posthaste",
   /** From src-tauri/Cargo.toml [workspace.package] version. */
-  version: "0.8.1",
+  version: "0.8.2",
   repoUrl: "https://github.com/worty76/Posthaste",
   releasesUrl: "https://github.com/worty76/Posthaste/releases/latest",
   /** The community server. A plain link in the header; the page loads nothing from Discord. */
@@ -25,20 +25,20 @@ export const PRODUCT = {
   /** The canonical home; canonical and share URLs use it. */
   siteUrl: "https://posthaste.ink" as string | null,
   /**
-   * The v0.8.1 installers, named the way the release workflow names them.
+   * The v0.8.2 installers, named the way the release workflow names them.
    * The build replaces these with the latest release's assets
    * when it can reach the GitHub API (see getDownloads in app/page.tsx);
    * null would mean "not released for this platform".
    */
   downloads: {
-    mac: { url: `${RELEASE}/Posthaste_0.8.1_aarch64.dmg`, label: "Apple Silicon, .dmg" },
-    windows: { url: `${RELEASE}/Posthaste_0.8.1_x64-setup.exe`, label: "64-bit installer, .exe" },
-    linux: { url: `${RELEASE}/Posthaste_0.8.1_amd64.AppImage`, label: "x86-64, .AppImage" },
+    mac: { url: `${RELEASE}/Posthaste_0.8.2_aarch64.dmg`, label: "Apple Silicon, .dmg" },
+    windows: { url: `${RELEASE}/Posthaste_0.8.2_x64-setup.exe`, label: "64-bit installer, .exe" },
+    linux: { url: `${RELEASE}/Posthaste_0.8.2_amd64.AppImage`, label: "x86-64, .AppImage" },
   } as Record<Platform, Download | null>,
   /** Extra Linux packages from the same release. */
   linuxExtras: [
-    { url: `${RELEASE}/Posthaste_0.8.1_amd64.deb`, label: ".deb" },
-    { url: `${RELEASE}/Posthaste-0.8.1-1.x86_64.rpm`, label: ".rpm" },
+    { url: `${RELEASE}/Posthaste_0.8.2_amd64.deb`, label: ".deb" },
+    { url: `${RELEASE}/Posthaste-0.8.2-1.x86_64.rpm`, label: ".rpm" },
   ] as Download[],
 } as const;
 
@@ -59,6 +59,12 @@ export const SYNC_VIDEO = {
 /** Release notes written for people, by version. They replace the automatic
     release body (commit subjects) in the changelog. */
 export const RELEASE_NOTES: Record<string, string[]> = {
+  "0.8.2": [
+    "Paste images directly into Project Notes with ⌘V / Ctrl+V: screenshots and copied images appear inline right at your cursor between paragraphs, stored locally in Posthaste with no file picker needed.",
+    "In-app image viewer (lightbox) in both Project Notes and Note details: click any image to inspect it full-size inside Posthaste — zoom with click or +/-/0, drag to pan around zoomed images, step with ←/→, and close with Esc without ever opening an external app.",
+    "Peer-to-peer sync now covers Project Notes and their inline pasted images (streamed in encrypted chunks on demand between paired devices, with zero extra setup).",
+    "Auto-formatted command blocks in Project Notes: paste a shell command (git, docker, rsync, ssh, npm, cargo, and more) to turn it into an editable monospace block with a one-click Copy button.",
+  ],
   "0.8.1": [
     "Optional categories for Project Notes: label any note (Idea, Spec, Meeting, Ops, or your own) with autocomplete from existing categories and jump straight to the category field with ⌘T / Ctrl+T.",
     "Filter notes inside a project with one-click category pills, spot each note's category badge at a glance, and inherit the active filter automatically when creating a new note.",
@@ -181,6 +187,7 @@ export const RELEASE_NOTES: Record<string, string[]> = {
 export const FALLBACK_RELEASES: { version: string; date: string; url: string; notes: string[] }[] =
   (
     [
+      ["0.8.2", "2026-11-30"],
       ["0.8.1", "2026-11-30"],
       ["0.8.0", "2026-11-30"],
       ["0.7.6", "2026-11-29"],
