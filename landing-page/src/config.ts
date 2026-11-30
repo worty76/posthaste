@@ -60,6 +60,7 @@ export const RELEASE_NOTES: Record<string, string[]> = {
   "0.8.1": [
     "Optional categories for Project Notes: label any note (Idea, Spec, Meeting, Ops, or your own) with autocomplete from existing categories and jump straight to the category field with ⌘T / Ctrl+T.",
     "Filter notes inside a project with one-click category pills, spot each note's category badge at a glance, and inherit the active filter automatically when creating a new note.",
+    "Compact project picker: the floating Project Notes window now opens at a smaller size when picking a project and expands smoothly to full size once you open a project's notes or editor.",
   ],
   "0.8.0": [
     "Floating Project Notes window (⌘⌃O on macOS · Ctrl+Alt+O on Windows & Linux, customizable in Settings → Keyboard), kept completely separate from daily to-dos.",
