@@ -407,3 +407,64 @@ html.is-macos.is-notes[data-glass="true"] .notes-win__panel {
 .notes-win__img-remove:focus-visible {
   opacity: 1;
 }
+
+.notes-win__code {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+}
+
+.notes-win__code-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--t-sm);
+  line-height: var(--lh-read);
+  outline: none;
+  overflow-x: auto;
+  field-sizing: content;
+}
+
+.notes-win__code-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  flex-shrink: 0;
+}
+
+.notes-win__code-copy,
+.notes-win__code-remove {
+  height: 24px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.notes-win__code-copy:hover,
+.notes-win__code-remove:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.notes-win__code-copy.is-copied {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.notes-win__code-remove {
+  padding: 0 var(--s-1);
+}

@@ -8,6 +8,7 @@ pub mod details;
 pub mod feedback;
 pub mod inbox;
 pub mod look;
+pub mod notes_blocks;
 pub mod palette;
 pub mod position;
 pub mod project_picker;

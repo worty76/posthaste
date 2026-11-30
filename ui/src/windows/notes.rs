@@ -19,10 +19,14 @@ use posthaste_model::{Os, Page, PageImage, Project};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
-use crate::browser::bind_text;
+use crate::browser::{bind_text, copy_text};
 use crate::components::{caps, Button, ImageLightbox, Kbd, LightboxItem, ProjectDot, Variant};
 use crate::ipc::{api, events};
 use crate::logic::attachments::data_url;
+use crate::logic::notes_blocks::{
+    detect_pasted_command, excerpt, join_body_blocks, parse_body_blocks, utf16_to_byte_idx,
+    BlockKind, EditorBlock,
+};
 use crate::logic::shortcut::has_mod;
 use crate::state::{use_appearance, use_i18n, use_settings};
 
@@ -39,94 +43,6 @@ enum Stage {
         id: String,
         from_project: Option<String>,
     },
-}
-
-const IMG_PREFIX: &str = "![image](ph-img:";
-const IMG_SUFFIX: &str = ")";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum BlockKind {
-    Text(String),
-    Image(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct EditorBlock {
-    key: u64,
-    kind: BlockKind,
-}
-
-fn parse_img_line(line: &str) -> Option<&str> {
-    let trimmed = line.trim();
-    trimmed
-        .strip_prefix(IMG_PREFIX)
-        .and_then(|s| s.strip_suffix(IMG_SUFFIX))
-        .filter(|id| !id.is_empty())
-}
-
-fn parse_body_blocks(body: &str, next_key: &mut u64) -> Vec<EditorBlock> {
-    let mut alloc = || {
-        let k = *next_key;
-        *next_key += 1;
-        k
-    };
-    let mut out = Vec::new();
-    let mut buf: Vec<&str> = Vec::new();
-    for line in body.split('\n') {
-        if let Some(id) = parse_img_line(line) {
-            out.push(EditorBlock {
-                key: alloc(),
-                kind: BlockKind::Text(buf.join("\n")),
-            });
-            buf.clear();
-            out.push(EditorBlock {
-                key: alloc(),
-                kind: BlockKind::Image(id.to_owned()),
-            });
-        } else {
-            buf.push(line);
-        }
-    }
-    out.push(EditorBlock {
-        key: alloc(),
-        kind: BlockKind::Text(buf.join("\n")),
-    });
-    out
-}
-
-fn join_body_blocks(blocks: &[EditorBlock]) -> String {
-    let mut parts: Vec<String> = Vec::with_capacity(blocks.len());
-    for block in blocks {
-        match &block.kind {
-            BlockKind::Text(t) => parts.push(t.clone()),
-            BlockKind::Image(id) => parts.push(format!("{IMG_PREFIX}{id}{IMG_SUFFIX}")),
-        }
-    }
-    parts.join("\n")
-}
-
-fn utf16_to_byte_idx(s: &str, utf16_pos: usize) -> usize {
-    let mut u16_count = 0usize;
-    for (byte_idx, ch) in s.char_indices() {
-        if u16_count >= utf16_pos {
-            return byte_idx;
-        }
-        u16_count += ch.len_utf16();
-    }
-    s.len()
-}
-
-fn excerpt(body: &str) -> String {
-    let line = body
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty() && parse_img_line(l).is_none())
-        .unwrap_or("");
-    let mut out: String = line.chars().take(68).collect();
-    if line.chars().count() > 68 {
-        out.push('…');
-    }
-    out
 }
 
 #[component]
@@ -146,8 +62,11 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         key: 0,
         kind: BlockKind::Text(String::new()),
     }]);
-    // Tracks the focused text block key and UTF-16 caret range for inline image paste.
+    // Tracks the focused text block key and UTF-16 caret range for inline paste.
     let active_caret = StoredValue::new(Option::<(u64, usize, usize)>::None);
+    // Block key whose Copy button just succeeded (flashes "Copied" briefly).
+    let copied_block = RwSignal::new(Option::<u64>::None);
+    let copy_timer: StoredValue<Option<Timeout>, LocalStorage> = StoredValue::new_local(None);
 
     let project_query = RwSignal::new(String::new());
     let project_cursor = RwSignal::new(0usize);
@@ -524,7 +443,65 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         }
     });
 
-    // Paste images straight into the active note without opening a file picker.
+    // Splits the active text block at the caret and inserts an inline image or
+    // command block directly into the note document.
+    let insert_inline_block = move |kind: BlockKind| {
+        let block_key = next_block_key.get_value();
+        let after_key = block_key + 1;
+        next_block_key.set_value(after_key + 1);
+        let caret = active_caret.get_value();
+        blocks.update(|bs| {
+            let target_idx = caret
+                .and_then(|(k, _, _)| bs.iter().position(|b| b.key == k))
+                .or_else(|| {
+                    bs.iter()
+                        .rposition(|b| matches!(b.kind, BlockKind::Text(_)))
+                });
+            if let Some(idx) = target_idx {
+                let existing = match &bs[idx].kind {
+                    BlockKind::Text(t) => t.clone(),
+                    BlockKind::Image(_) | BlockKind::Code(_) => String::new(),
+                };
+                let (start, end) = caret
+                    .filter(|(k, _, _)| *k == bs[idx].key)
+                    .map(|(_, s, e)| (s, e))
+                    .unwrap_or((existing.len(), existing.len()));
+                let byte_start = utf16_to_byte_idx(&existing, start);
+                let byte_end = utf16_to_byte_idx(&existing, end);
+                let before = existing[..byte_start].to_owned();
+                let after = existing[byte_end..].to_owned();
+                bs[idx].kind = BlockKind::Text(before);
+                bs.insert(
+                    idx + 1,
+                    EditorBlock {
+                        key: block_key,
+                        kind,
+                    },
+                );
+                bs.insert(
+                    idx + 2,
+                    EditorBlock {
+                        key: after_key,
+                        kind: BlockKind::Text(after),
+                    },
+                );
+            } else {
+                bs.push(EditorBlock {
+                    key: block_key,
+                    kind,
+                });
+                bs.push(EditorBlock {
+                    key: after_key,
+                    kind: BlockKind::Text(String::new()),
+                });
+            }
+        });
+        let joined = blocks.with_untracked(|bs| join_body_blocks(bs));
+        draft_body.set(joined);
+        active_caret.set_value(Some((after_key, 0, 0)));
+    };
+
+    // Paste images or detected shell commands straight into the active note.
     let _paste = window_event_listener(leptos::ev::paste, move |ev| {
         let Stage::Editor { id, .. } = stage.get_untracked() else {
             return;
@@ -532,96 +509,67 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
         let Ok(ev) = ev.dyn_into::<web_sys::ClipboardEvent>() else {
             return;
         };
-        let Some(files) = ev.clipboard_data().and_then(|d| d.files()) else {
+        let Some(data) = ev.clipboard_data() else {
             return;
         };
-        let images: Vec<web_sys::File> = (0..files.length())
-            .filter_map(|i| files.item(i))
-            .filter(|f| f.type_().starts_with("image/"))
-            .collect();
-        if images.is_empty() {
-            return;
-        }
-        ev.prevent_default();
-        spawn_local(async move {
-            for file in images {
-                let mime = file.type_();
-                let mime = if mime.is_empty() {
-                    "image/png".to_string()
-                } else {
-                    mime
-                };
-                if let Ok(buf) = JsFuture::from(file.array_buffer()).await {
-                    let bytes = js_sys::Uint8Array::new(&buf).to_vec();
-                    match api::page_image_add_bytes(&id, &mime, &bytes).await {
-                        Ok(img) => {
-                            let url = data_url(&bytes, &img.mime);
-                            image_urls.update(|m| {
-                                m.insert(img.id.clone(), url);
-                            });
-                            page_images.update(|list| list.push(img.clone()));
-                            let img_key = next_block_key.get_value();
-                            let after_key = img_key + 1;
-                            next_block_key.set_value(after_key + 1);
-                            let caret = active_caret.get_value();
-                            blocks.update(|bs| {
-                                let target_idx = caret
-                                    .and_then(|(k, _, _)| bs.iter().position(|b| b.key == k))
-                                    .or_else(|| {
-                                        bs.iter()
-                                            .rposition(|b| matches!(b.kind, BlockKind::Text(_)))
-                                    });
-                                if let Some(idx) = target_idx {
-                                    let existing = match &bs[idx].kind {
-                                        BlockKind::Text(t) => t.clone(),
-                                        BlockKind::Image(_) => String::new(),
-                                    };
-                                    let (start, end) = caret
-                                        .filter(|(k, _, _)| *k == bs[idx].key)
-                                        .map(|(_, s, e)| (s, e))
-                                        .unwrap_or((existing.len(), existing.len()));
-                                    let byte_start = utf16_to_byte_idx(&existing, start);
-                                    let byte_end = utf16_to_byte_idx(&existing, end);
-                                    let before = existing[..byte_start].to_owned();
-                                    let after = existing[byte_end..].to_owned();
-                                    bs[idx].kind = BlockKind::Text(before);
-                                    bs.insert(
-                                        idx + 1,
-                                        EditorBlock {
-                                            key: img_key,
-                                            kind: BlockKind::Image(img.id.clone()),
-                                        },
-                                    );
-                                    bs.insert(
-                                        idx + 2,
-                                        EditorBlock {
-                                            key: after_key,
-                                            kind: BlockKind::Text(after),
-                                        },
-                                    );
-                                } else {
-                                    bs.push(EditorBlock {
-                                        key: img_key,
-                                        kind: BlockKind::Image(img.id.clone()),
-                                    });
-                                    bs.push(EditorBlock {
-                                        key: after_key,
-                                        kind: BlockKind::Text(String::new()),
-                                    });
-                                }
-                            });
-                            let joined = blocks.with_untracked(|bs| join_body_blocks(bs));
-                            draft_body.set(joined);
-                            active_caret.set_value(Some((after_key, 0, 0)));
-                            dirty.set(true);
-                            flush_save();
-                            error.set(None);
+        let images: Vec<web_sys::File> = data
+            .files()
+            .map(|files| {
+                (0..files.length())
+                    .filter_map(|i| files.item(i))
+                    .filter(|f| f.type_().starts_with("image/"))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if !images.is_empty() {
+            ev.prevent_default();
+            spawn_local(async move {
+                for file in images {
+                    let mime = file.type_();
+                    let mime = if mime.is_empty() {
+                        "image/png".to_string()
+                    } else {
+                        mime
+                    };
+                    if let Ok(buf) = JsFuture::from(file.array_buffer()).await {
+                        let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+                        match api::page_image_add_bytes(&id, &mime, &bytes).await {
+                            Ok(img) => {
+                                let url = data_url(&bytes, &img.mime);
+                                image_urls.update(|m| {
+                                    m.insert(img.id.clone(), url);
+                                });
+                                page_images.update(|list| list.push(img.clone()));
+                                insert_inline_block(BlockKind::Image(img.id));
+                                dirty.set(true);
+                                flush_save();
+                                error.set(None);
+                            }
+                            Err(e) => error.set(Some(e.message)),
                         }
-                        Err(e) => error.set(Some(e.message)),
                     }
                 }
+            });
+            return;
+        }
+
+        // Only auto-format commands when pasting into a note body text block
+        // (never inside the title, category input, or an existing command block).
+        let is_body_textarea = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|el| el.class_list().contains("notes-win__body"));
+        if !is_body_textarea {
+            return;
+        }
+        if let Ok(text) = data.get_data("text/plain") {
+            if let Some(cmd) = detect_pasted_command(&text) {
+                ev.prevent_default();
+                insert_inline_block(BlockKind::Code(cmd));
+                schedule_save();
             }
-        });
+        }
     });
 
     let lightbox_items = Memo::new(move |_| {
@@ -1296,7 +1244,7 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                                                     .find(|b| b.key == block_key)
                                                                     .and_then(|b| match &b.kind {
                                                                         BlockKind::Text(t) => Some(t.clone()),
-                                                                        BlockKind::Image(_) => None,
+                                                                        BlockKind::Image(_) | BlockKind::Code(_) => None,
                                                                     })
                                                                     .unwrap_or_default()
                                                             })
@@ -1421,6 +1369,105 @@ pub fn NotesWindow(os: Os) -> impl IntoView {
                                                                     "×"
                                                                 </button>
                                                             </figure>
+                                                        }.into_any()
+                                                    }
+                                                    BlockKind::Code(_) => {
+                                                        let code_sig = Signal::derive(move || {
+                                                            blocks.with(|bs| {
+                                                                bs.iter()
+                                                                    .find(|b| b.key == block_key)
+                                                                    .and_then(|b| match &b.kind {
+                                                                        BlockKind::Code(c) => Some(c.clone()),
+                                                                        BlockKind::Text(_) | BlockKind::Image(_) => None,
+                                                                    })
+                                                                    .unwrap_or_default()
+                                                            })
+                                                        });
+                                                        let code_rows = move || {
+                                                            code_sig.with(|c| c.split('\n').count().max(1))
+                                                        };
+                                                        view! {
+                                                            <div class="notes-win__code">
+                                                                <textarea
+                                                                    class="notes-win__code-input"
+                                                                    rows=code_rows
+                                                                    spellcheck="false"
+                                                                    aria-label=i18n.text(key::INBOX_HELP_COPY)
+                                                                    use:bind_text=code_sig
+                                                                    on:input=move |ev| {
+                                                                        let val = event_target_value(&ev);
+                                                                        blocks.update(|bs| {
+                                                                            if let Some(slot) = bs.iter_mut().find(|b| b.key == block_key) {
+                                                                                slot.kind = BlockKind::Code(val);
+                                                                            }
+                                                                        });
+                                                                        let joined = blocks.with_untracked(|bs| join_body_blocks(bs));
+                                                                        draft_body.set(joined);
+                                                                        schedule_save();
+                                                                    }
+                                                                    on:blur=move |_| flush_save()
+                                                                />
+                                                                <div class="notes-win__code-actions">
+                                                                    <button
+                                                                        type="button"
+                                                                        class="notes-win__code-copy"
+                                                                        class:is-copied=move || copied_block.get() == Some(block_key)
+                                                                        on:click=move |ev| {
+                                                                            ev.stop_propagation();
+                                                                            let text = code_sig.get_untracked();
+                                                                            spawn_local(async move {
+                                                                                if copy_text(&text).await {
+                                                                                    copied_block.set(Some(block_key));
+                                                                                    let timer = Timeout::new(1500, move || {
+                                                                                        if copied_block.get_untracked() == Some(block_key) {
+                                                                                            copied_block.set(None);
+                                                                                        }
+                                                                                    });
+                                                                                    copy_timer.set_value(Some(timer));
+                                                                                }
+                                                                            });
+                                                                        }
+                                                                    >
+                                                                        {move || if copied_block.get() == Some(block_key) {
+                                                                            i18n.text(key::INBOX_TOAST_COPIED)
+                                                                        } else {
+                                                                            i18n.text(key::INBOX_HELP_COPY)
+                                                                        }}
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        class="notes-win__code-remove"
+                                                                        aria-label=i18n.text(key::NOTES_DELETE)
+                                                                        on:click=move |ev| {
+                                                                            ev.stop_propagation();
+                                                                            blocks.update(|bs| {
+                                                                                if let Some(pos) = bs.iter().position(|b| b.key == block_key) {
+                                                                                    bs.remove(pos);
+                                                                                    if pos > 0 && pos < bs.len() {
+                                                                                        if let (BlockKind::Text(left), BlockKind::Text(right)) = (bs[pos - 1].kind.clone(), bs[pos].kind.clone()) {
+                                                                                            let merged = if left.is_empty() {
+                                                                                                right
+                                                                                            } else if right.is_empty() {
+                                                                                                left
+                                                                                            } else {
+                                                                                                format!("{left}\n{right}")
+                                                                                            };
+                                                                                            bs[pos - 1].kind = BlockKind::Text(merged);
+                                                                                            bs.remove(pos);
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            });
+                                                                            let joined = blocks.with_untracked(|bs| join_body_blocks(bs));
+                                                                            draft_body.set(joined);
+                                                                            dirty.set(true);
+                                                                            flush_save();
+                                                                        }
+                                                                    >
+                                                                        "×"
+                                                                    </button>
+                                                                </div>
+                                                            </div>
                                                         }.into_any()
                                                     }
                                                 }

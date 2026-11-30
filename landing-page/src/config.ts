@@ -63,6 +63,7 @@ export const RELEASE_NOTES: Record<string, string[]> = {
     "Paste images directly into Project Notes with ⌘V / Ctrl+V: screenshots and copied images appear inline right at your cursor between paragraphs, stored locally in Posthaste with no file picker needed.",
     "In-app image viewer (lightbox) in both Project Notes and Note details: click any image to inspect it full-size inside Posthaste — zoom with click or +/-/0, drag to pan around zoomed images, step with ←/→, and close with Esc without ever opening an external app.",
     "Peer-to-peer sync now covers Project Notes and their inline pasted images (streamed in encrypted chunks on demand between paired devices, with zero extra setup).",
+    "Auto-formatted command blocks in Project Notes: paste a shell command (git, docker, rsync, ssh, npm, cargo, and more) to turn it into an editable monospace block with a one-click Copy button.",
   ],
   "0.8.1": [
     "Optional categories for Project Notes: label any note (Idea, Spec, Meeting, Ops, or your own) with autocomplete from existing categories and jump straight to the category field with ⌘T / Ctrl+T.",

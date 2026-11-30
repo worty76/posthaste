@@ -203,4 +203,71 @@ describe("floating project notes window", () => {
     assert.deepEqual(w.errors, []);
     await w.close();
   });
+
+  it("auto-formats pasted shell commands into an inline copyable command block", async () => {
+    const w = await open({
+      label: "notes",
+      os: "macos",
+      store: {
+        projects: [{ name: "Posthaste", archived: false, color: "amber" }],
+        pages: [
+          {
+            id: "p1",
+            title: "Deploy",
+            body: "Run this:",
+            project: "Posthaste",
+            pinned_at: null,
+            created_at: 1000,
+            updated_at: 2000,
+          },
+        ],
+        lastPageId: "p1",
+      },
+    });
+
+    await eventually(
+      () => w.page.locator(".notes-win__title").inputValue(),
+      (v) => v === "Deploy",
+      "editor loaded",
+    );
+
+    const body = w.page.locator(".notes-win__body").first();
+    await body.focus();
+    await body.evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", "rsync -az --delete out/ datle@datle-minipc:sites/posthaste/");
+      const ev = new ClipboardEvent("paste", {
+        clipboardData: dt,
+        bubbles: true,
+        cancelable: true,
+      });
+      el.dispatchEvent(ev);
+    });
+
+    await eventually(
+      () => w.page.locator(".notes-win__code").count(),
+      (n) => n === 1,
+      "command block rendered",
+    );
+    assert.equal(
+      await w.page.locator(".notes-win__code-input").inputValue(),
+      "rsync -az --delete out/ datle@datle-minipc:sites/posthaste/",
+    );
+
+    await w.page.locator(".notes-win__code-copy").click();
+    await eventually(
+      () => w.page.locator(".notes-win__code-copy").textContent(),
+      (t) => t?.trim() === "Copied",
+      "copy button flashed Copied",
+    );
+
+    await w.page.keyboard.press("Escape");
+    await eventually(
+      async () => (await w.mock.calls("page_update")).at(-1)?.args?.body ?? "",
+      (b) => b.includes("```sh\nrsync -az --delete out/ datle@datle-minipc:sites/posthaste/\n```"),
+      "saved fenced command block",
+    );
+    assert.deepEqual(w.errors, []);
+    await w.close();
+  });
 });
