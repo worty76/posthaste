@@ -107,6 +107,24 @@ event!(
     "focus-changed",
     Option<Note>
 );
+event!(
+    /// A timeless project note (page) was created, edited, pinned, or deleted.
+    PagesChanged,
+    "pages-changed",
+    ()
+);
+event!(
+    /// The floating Notes window was just shown by its shortcut.
+    NotesShown,
+    "notes-shown",
+    ()
+);
+event!(
+    /// The floating Notes window is about to hide: flush unsaved edits first.
+    NotesCloseRequested,
+    "notes-close-requested",
+    ()
+);
 
 #[derive(Deserialize)]
 struct Envelope<T> {

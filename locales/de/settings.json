@@ -22,6 +22,8 @@
     "inbox_help": "Öffnet dieses Fenster im Eingang.",
     "today": "Tastenkürzel für Heute",
     "today_help": "Öffnet ein kleines Fenster mit den heutigen Notizen und deinem Fortschritt.",
+    "notes": "Tastenkürzel für Projektnotizen",
+    "notes_help": "Öffnet das schwebende Projektnotizen-Fenster und stellt die zuletzt geschlossene Notiz wieder her.",
     "restore_default": "Standard wiederherstellen",
     "none": "Kein Tastenkürzel festgelegt.",
     "inactive": "Nicht aktiv. {reason}",

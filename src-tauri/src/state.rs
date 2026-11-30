@@ -23,6 +23,10 @@ pub struct AppState {
     /// hand-off can touch the other's.
     pub today_previous_app: Mutex<Option<PreviousApp>>,
     pub today_shown_at: Mutex<Option<Instant>>,
+    /// The application that was focused when the floating Notes window was last
+    /// opened, plus whether the window has already been placed once.
+    pub notes_previous_app: Mutex<Option<PreviousApp>>,
+    pub notes_placed: AtomicBool,
     pub tray_available: AtomicBool,
     /// The note the details window shows and where Esc returns to.
     pub details_target: Mutex<Option<DetailsTarget>>,
@@ -56,6 +60,8 @@ impl AppState {
             capture_shown_at: Mutex::new(None),
             today_previous_app: Mutex::new(None),
             today_shown_at: Mutex::new(None),
+            notes_previous_app: Mutex::new(None),
+            notes_placed: AtomicBool::new(false),
             tray_available: AtomicBool::new(false),
             details_target: Mutex::new(None),
             details_placed: AtomicBool::new(false),

@@ -16,6 +16,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     rows: [
       ["Write a note", (os) => SHORTCUTS[os].capture],
       ["See today", (os) => SHORTCUTS[os].today],
+      ["Project notes", (os) => SHORTCUTS[os].notes],
       ["Open the inbox", (os) => SHORTCUTS[os].inbox],
     ],
   },

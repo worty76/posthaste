@@ -22,6 +22,8 @@
     "inbox_help": "Abre esta ventana en la Bandeja.",
     "today": "Atajo de Hoy",
     "today_help": "Abre una ventana pequeña con las notas de hoy y cuántas están listas.",
+    "notes": "Atajo de notas de proyecto",
+    "notes_help": "Abre la ventana flotante de notas de proyecto y restaura la última nota que cerraste.",
     "restore_default": "Restaurar predeterminado",
     "none": "Sin atajo asignado.",
     "inactive": "No está activo. {reason}",

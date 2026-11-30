@@ -62,6 +62,18 @@ pub struct Note {
     pub later_at: Option<i64>,
 }
 
+/// One timeless project note, separate from daily to-dos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Page {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    pub project: Option<String>,
+    pub pinned_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 /// Largest file that can be attached to a note.
 pub const MAX_ATTACHMENT_BYTES: usize = 15 * 1024 * 1024;
 /// Most files one note can hold.
@@ -358,6 +370,11 @@ pub const DEFAULT_TODAY_SHORTCUT: &str = if cfg!(target_os = "macos") {
 } else {
     "Ctrl+Alt+G"
 };
+pub const DEFAULT_NOTES_SHORTCUT: &str = if cfg!(target_os = "macos") {
+    "Cmd+Ctrl+O"
+} else {
+    "Ctrl+Alt+O"
+};
 
 /// User preferences. Unknown or missing fields fall back to defaults, so
 /// settings written by older or newer versions always load.
@@ -370,6 +387,8 @@ pub struct Settings {
     pub inbox_shortcut: String,
     /// Opens the Today window: a small glance at today's notes.
     pub today_shortcut: String,
+    /// Opens the floating Project Notes window and restores the last note.
+    pub notes_shortcut: String,
     /// Where the capture window opens.
     #[serde(deserialize_with = "lenient_position")]
     pub capture_position: CapturePosition,
@@ -448,6 +467,7 @@ impl Default for Settings {
             capture_shortcut: DEFAULT_CAPTURE_SHORTCUT.into(),
             inbox_shortcut: DEFAULT_INBOX_SHORTCUT.into(),
             today_shortcut: DEFAULT_TODAY_SHORTCUT.into(),
+            notes_shortcut: DEFAULT_NOTES_SHORTCUT.into(),
             capture_position: CapturePosition::Center,
             today_position: CapturePosition::Center,
             window_size: WindowSize::Medium,

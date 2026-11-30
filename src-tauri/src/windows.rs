@@ -22,6 +22,7 @@ pub const CAPTURE: &str = "capture";
 pub const TODAY: &str = "today";
 pub const DETAILS: &str = "details";
 pub const FOCUS: &str = "focus";
+pub const NOTES: &str = "notes";
 
 /// Logical size of the floating focus pill, including the transparent margin
 /// its shadow is drawn in.
@@ -43,6 +44,11 @@ const DETAILS_WIDTH: f64 = 680.0;
 const DETAILS_HEIGHT: f64 = 620.0;
 const DETAILS_MIN_WIDTH: f64 = 480.0;
 const DETAILS_MIN_HEIGHT: f64 = 420.0;
+/// Logical size of the floating Project Notes window the first time it opens.
+const NOTES_WIDTH: f64 = 620.0;
+const NOTES_HEIGHT: f64 = 500.0;
+const NOTES_MIN_WIDTH: f64 = 480.0;
+const NOTES_MIN_HEIGHT: f64 = 360.0;
 /// Space between a floating window and the display edge it sits against.
 /// The window's own transparent margin adds to it.
 const EDGE_GAP: f64 = 8.0;
@@ -214,6 +220,30 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             hide_focus(&handle);
         }
     });
+
+    // Dedicated floating Project Notes window: remembers the last note you
+    // closed, stays open on blur so you can copy snippets from other apps, and
+    // flushes any pending edit before hiding on close/Esc.
+    let notes = WebviewWindowBuilder::new(app, NOTES, WebviewUrl::App(UI.into()))
+        .title("Posthaste Notes")
+        .inner_size(NOTES_WIDTH, NOTES_HEIGHT)
+        .min_inner_size(NOTES_MIN_WIDTH, NOTES_MIN_HEIGHT)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .maximizable(false)
+        .minimizable(false)
+        .skip_taskbar(true)
+        .visible(false)
+        .build()?;
+    panels::adopt(app, &notes);
+    let handle = app.clone();
+    notes.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = handle.emit_to(NOTES, "notes-close-requested", ());
+        }
+    });
     Ok(())
 }
 
@@ -255,6 +285,7 @@ pub fn apply_glass(app: &AppHandle, enabled: bool, base: Base) {
                 (CAPTURE, 14.0),
                 (TODAY, 14.0),
                 (DETAILS, 14.0),
+                (NOTES, 14.0),
                 (FOCUS, 19.0),
             ] {
                 if let Some(window) = handle.get_webview_window(label) {
@@ -509,6 +540,97 @@ pub fn hide_today(app: &AppHandle, restore_focus: bool) {
     });
     if let Err(e) = result {
         log::error!("could not schedule hiding the today window: {e}");
+    }
+}
+
+pub fn toggle_notes(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(NOTES) else {
+        return;
+    };
+    if panels::is_visible(app, &window) {
+        // Ask the UI to flush any unsaved edit before hiding.
+        let _ = app.emit_to(NOTES, "notes-close-requested", ());
+    } else {
+        show_notes(app);
+    }
+}
+
+pub fn show_notes(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(NOTES) else {
+        log::error!("notes window is missing");
+        return;
+    };
+    let state = app.state::<AppState>();
+    let previous = posthaste_platform::foreground_app();
+    *lock(&state.notes_previous_app) = previous;
+
+    let first = !state.notes_placed.swap(true, Ordering::Relaxed);
+    let size = state.settings().window_size;
+
+    let _ = window.emit("notes-shown", ());
+
+    let handle = app.clone();
+    let result = app.run_on_main_thread(move || {
+        let placed = if first {
+            let placed = place_panel(
+                &handle,
+                &window,
+                CapturePosition::Center,
+                |_| scaled(NOTES_WIDTH, size),
+                scaled(NOTES_HEIGHT, size),
+            );
+            let _ = window.set_min_size(Some(LogicalSize::new(NOTES_MIN_WIDTH, NOTES_MIN_HEIGHT)));
+            let _ = window.set_max_size(None::<LogicalSize<f64>>);
+            placed
+        } else {
+            None
+        };
+        let has_keyboard = match panels::show_on_main_thread(&handle, &window) {
+            Ok(has_keyboard) => has_keyboard,
+            Err(e) => {
+                log::error!("notes window could not be shown: {e}");
+                return;
+            }
+        };
+        #[cfg(not(target_os = "macos"))]
+        if let Some(pos) = placed {
+            let _ = window.set_position(pos);
+        }
+        #[cfg(target_os = "macos")]
+        let _ = placed;
+        if !has_keyboard {
+            if let Err(e) = window.set_focus() {
+                log::warn!("notes window could not take focus: {e}");
+            }
+        }
+    });
+    if let Err(e) = result {
+        log::error!("could not schedule showing the notes window: {e}");
+    }
+}
+
+pub fn hide_notes(app: &AppHandle, restore_focus: bool) {
+    let state = app.state::<AppState>();
+    let previous = lock(&state.notes_previous_app).take();
+    let Some(window) = app.get_webview_window(NOTES) else {
+        return;
+    };
+    let handle = app.clone();
+    let result = app.run_on_main_thread(move || {
+        if let Err(e) = panels::hide_on_main_thread(&handle, &window) {
+            log::error!("notes window could not be hidden: {e}");
+        }
+        if !restore_focus {
+            return;
+        }
+        match previous {
+            Some(prev) if posthaste_platform::activate(&prev) => {}
+            Some(_) => log::debug!("previous application could not be re-activated"),
+            None => release_focus(&handle),
+        }
+    });
+    if let Err(e) = result {
+        log::error!("could not schedule hiding the notes window: {e}");
     }
 }
 

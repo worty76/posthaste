@@ -1,0 +1,846 @@
+//! Dedicated floating Project Notes window (`Cmd+Ctrl+O` / `Ctrl+Alt+O`).
+//!
+//! Three calm, focused stages in one compact floating panel:
+//! 1. **Projects** — search and pick a project (or "All notes").
+//! 2. **Notes** — browse/search notes in that project, or create a new one (`⌘N`).
+//! 3. **Editor** — distraction-free title + auto-saving body for one note.
+//!
+//! Reopening the shortcut jumps straight back to the exact note you closed last
+//! time; if none is remembered, it opens on the Project picker.
+
+use std::collections::HashMap;
+
+use gloo_timers::callback::Timeout;
+use leptos::html;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use posthaste_i18n::key;
+use posthaste_model::{Os, Page, Project};
+
+use crate::browser::bind_text;
+use crate::components::{caps, Button, Kbd, ProjectDot, Variant};
+use crate::ipc::{api, events};
+use crate::logic::shortcut::has_mod;
+use crate::state::{use_appearance, use_i18n, use_settings};
+
+const SAVE_DELAY_MS: u32 = 400;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stage {
+    /// Step 1: search and pick a project (or All notes).
+    Projects,
+    /// Step 2: browse/search notes inside the chosen project (`None` = All).
+    Notes(Option<String>),
+    /// Step 3: edit one note (remembers which project list it came from).
+    Editor {
+        id: String,
+        from_project: Option<String>,
+    },
+}
+
+fn excerpt(body: &str) -> String {
+    let line = body
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let mut out: String = line.chars().take(68).collect();
+    if line.chars().count() > 68 {
+        out.push('…');
+    }
+    out
+}
+
+#[component]
+pub fn NotesWindow(os: Os) -> impl IntoView {
+    let settings = use_settings();
+    let _appearance = use_appearance(settings);
+    let i18n = use_i18n(settings);
+
+    let stage = RwSignal::new(Stage::Projects);
+    let pages = RwSignal::new(Vec::<Page>::new());
+    let projects = RwSignal::new(Vec::<Project>::new());
+
+    let project_query = RwSignal::new(String::new());
+    let project_cursor = RwSignal::new(0usize);
+
+    let note_query = RwSignal::new(String::new());
+    let note_cursor = RwSignal::new(0usize);
+
+    let draft_title = RwSignal::new(String::new());
+    let draft_body = RwSignal::new(String::new());
+    let draft_project = RwSignal::new(None::<String>);
+    let dirty = RwSignal::new(false);
+    let saving = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+
+    let project_search_ref = NodeRef::<html::Input>::new();
+    let note_search_ref = NodeRef::<html::Input>::new();
+    let title_ref = NodeRef::<html::Input>::new();
+    let body_ref = NodeRef::<html::Textarea>::new();
+
+    let save_timer: StoredValue<Option<Timeout>, LocalStorage> = StoredValue::new_local(None);
+
+    let project_colors = Memo::new(move |_| {
+        projects.with(|list| {
+            let mut map = HashMap::new();
+            for p in list {
+                if let Some(c) = &p.color {
+                    map.insert(p.name.clone(), c.clone());
+                }
+            }
+            map
+        })
+    });
+
+    let active_editor_id = Signal::derive(move || match stage.get() {
+        Stage::Editor { id, .. } => Some(id),
+        _ => None,
+    });
+
+    let load_editor = move |page: &Page, from_project: Option<String>| {
+        draft_title.set(page.title.clone());
+        draft_body.set(page.body.clone());
+        draft_project.set(page.project.clone());
+        dirty.set(false);
+        error.set(None);
+        stage.set(Stage::Editor {
+            id: page.id.clone(),
+            from_project,
+        });
+    };
+
+    let flush_save = move || {
+        save_timer.set_value(None);
+        if !dirty.get_untracked() {
+            return;
+        }
+        let Stage::Editor { id, .. } = stage.get_untracked() else {
+            return;
+        };
+        let title = draft_title.get_untracked();
+        let body = draft_body.get_untracked();
+        let project = draft_project.get_untracked();
+        dirty.set(false);
+        saving.set(true);
+        spawn_local(async move {
+            match api::page_update(&id, &title, &body, project.as_deref()).await {
+                Ok(updated) => {
+                    pages.update(|list| {
+                        if let Some(slot) = list.iter_mut().find(|p| p.id == updated.id) {
+                            *slot = updated.clone();
+                        }
+                    });
+                    error.set(None);
+                }
+                Err(e) => {
+                    dirty.set(true);
+                    error.set(Some(e.message));
+                }
+            }
+            saving.set(false);
+        });
+    };
+
+    let schedule_save = move || {
+        dirty.set(true);
+        let timer = Timeout::new(SAVE_DELAY_MS, move || {
+            flush_save();
+        });
+        save_timer.set_value(Some(timer));
+    };
+
+    let open_projects_stage = move || {
+        flush_save();
+        project_query.set(String::new());
+        project_cursor.set(0);
+        stage.set(Stage::Projects);
+    };
+
+    let open_notes_stage = move |project: Option<String>| {
+        flush_save();
+        note_query.set(String::new());
+        note_cursor.set(0);
+        stage.set(Stage::Notes(project));
+    };
+
+    let open_note = move |page: Page, from_project: Option<String>| {
+        flush_save();
+        let id = page.id.clone();
+        load_editor(&page, from_project);
+        spawn_local(async move {
+            let _ = api::page_set_last(Some(&id)).await;
+        });
+    };
+
+    let create_new_in = move |project: Option<String>| {
+        flush_save();
+        let from_project = project.clone();
+        spawn_local(async move {
+            match api::page_create("", "", project.as_deref()).await {
+                Ok(page) => {
+                    pages.update(|list| list.insert(0, page.clone()));
+                    load_editor(&page, from_project);
+                    if let Some(el) = title_ref.get() {
+                        let _ = el.focus();
+                    }
+                }
+                Err(e) => error.set(Some(e.message)),
+            }
+        });
+    };
+
+    // Focus the right input automatically when switching stages.
+    Effect::new(move |_| match stage.get() {
+        Stage::Projects => {
+            if let Some(el) = project_search_ref.get() {
+                let _ = el.focus();
+            }
+        }
+        Stage::Notes(_) => {
+            if let Some(el) = note_search_ref.get() {
+                let _ = el.focus();
+            }
+        }
+        Stage::Editor { .. } => {
+            if draft_title.get_untracked().is_empty() {
+                if let Some(el) = title_ref.get() {
+                    let _ = el.focus();
+                }
+            } else if let Some(el) = body_ref.get() {
+                let _ = el.focus();
+            }
+        }
+    });
+
+    let refresh = move |restore_last: bool| {
+        spawn_local(async move {
+            if let Ok(proj_list) = api::projects_list(false).await {
+                projects.set(proj_list);
+            }
+            if let Ok(snap) = api::pages_snapshot(None, None).await {
+                let list = snap.pages;
+                let last_page = snap
+                    .last_page_id
+                    .as_deref()
+                    .and_then(|id| list.iter().find(|p| p.id == id))
+                    .cloned();
+                pages.set(list);
+                if restore_last {
+                    if let Some(page) = last_page {
+                        let from = page.project.clone();
+                        load_editor(&page, from);
+                    } else {
+                        project_query.set(String::new());
+                        project_cursor.set(0);
+                        stage.set(Stage::Projects);
+                    }
+                }
+            }
+        });
+    };
+
+    refresh(true);
+
+    events::on::<events::NotesShown>(move |()| {
+        refresh(true);
+    });
+
+    events::on::<events::PagesChanged>(move |()| {
+        if !dirty.get_untracked() {
+            refresh(false);
+        }
+    });
+
+    events::on::<events::NotesChanged>(move |()| {
+        spawn_local(async move {
+            if let Ok(proj_list) = api::projects_list(false).await {
+                projects.set(proj_list);
+            }
+        });
+    });
+
+    let close_window = move || {
+        save_timer.set_value(None);
+        let current_stage = stage.get_untracked();
+        let is_dirty = dirty.get_untracked();
+        let title = draft_title.get_untracked();
+        let body = draft_body.get_untracked();
+        let project = draft_project.get_untracked();
+        spawn_local(async move {
+            if let Stage::Editor { id, .. } = current_stage {
+                if is_dirty {
+                    if let Err(e) = api::page_update(&id, &title, &body, project.as_deref()).await {
+                        error.set(Some(e.message));
+                        return;
+                    }
+                    dirty.set(false);
+                }
+                let _ = api::page_set_last(Some(&id)).await;
+            }
+            let _ = api::notes_dismiss().await;
+        });
+    };
+
+    events::on::<events::NotesCloseRequested>(move |()| {
+        close_window();
+    });
+
+    let toggle_pin = move || {
+        let Some(id) = active_editor_id.get_untracked() else {
+            return;
+        };
+        let currently_pinned = pages.with_untracked(|list| {
+            list.iter()
+                .find(|p| p.id == id)
+                .is_some_and(|p| p.pinned_at.is_some())
+        });
+        spawn_local(async move {
+            match api::page_set_pinned(&id, !currently_pinned).await {
+                Ok(updated) => {
+                    pages.update(|list| {
+                        if let Some(slot) = list.iter_mut().find(|p| p.id == updated.id) {
+                            *slot = updated;
+                        }
+                        list.sort_by(|a, b| {
+                            b.pinned_at
+                                .is_some()
+                                .cmp(&a.pinned_at.is_some())
+                                .then(b.pinned_at.cmp(&a.pinned_at))
+                                .then(b.updated_at.cmp(&a.updated_at))
+                        });
+                    });
+                }
+                Err(e) => error.set(Some(e.message)),
+            }
+        });
+    };
+
+    let delete_current = move || {
+        let Stage::Editor { id, from_project } = stage.get_untracked() else {
+            return;
+        };
+        save_timer.set_value(None);
+        dirty.set(false);
+        spawn_local(async move {
+            match api::page_delete(&id).await {
+                Ok(()) => {
+                    pages.update(|list| list.retain(|p| p.id != id));
+                    note_query.set(String::new());
+                    note_cursor.set(0);
+                    stage.set(Stage::Notes(from_project));
+                }
+                Err(e) => error.set(Some(e.message)),
+            }
+        });
+    };
+
+    // Project rows for Step 1: every active project + "All notes" at the end.
+    let project_choices = Memo::new(move |_| {
+        let q = project_query.get().trim().to_lowercase();
+        let all_pages = pages.get();
+        let mut rows: Vec<(Option<String>, Option<String>, usize)> = projects
+            .get()
+            .into_iter()
+            .filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q))
+            .map(|p| {
+                let count = all_pages
+                    .iter()
+                    .filter(|pg| pg.project.as_deref() == Some(p.name.as_str()))
+                    .count();
+                (Some(p.name), p.color, count)
+            })
+            .collect();
+        let all_label = i18n.translator().text(key::NOTES_ALL).to_lowercase();
+        if q.is_empty() || all_label.contains(&q) {
+            rows.push((None, None, all_pages.len()));
+        }
+        rows
+    });
+
+    // Notes list for Step 2, filtered by the selected project and search query.
+    let filtered_notes = Memo::new(move |_| {
+        let proj = match stage.get() {
+            Stage::Notes(p) => p,
+            _ => None,
+        };
+        let q = note_query.get().trim().to_lowercase();
+        pages.with(|list| {
+            list.iter()
+                .filter(|p| {
+                    proj.as_ref()
+                        .is_none_or(|want| p.project.as_ref() == Some(want))
+                })
+                .filter(|p| {
+                    q.is_empty()
+                        || p.title.to_lowercase().contains(&q)
+                        || p.body.to_lowercase().contains(&q)
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    });
+
+    // Global keyboard choreography for all 3 stages.
+    let _keydown = window_event_listener(leptos::ev::keydown, move |ev: web_sys::KeyboardEvent| {
+        if ev.is_composing() {
+            return;
+        }
+        let primary = has_mod(ev.meta_key(), ev.ctrl_key(), os);
+        let key_name = ev.key();
+
+        if key_name == "Escape" {
+            ev.prevent_default();
+            close_window();
+            return;
+        }
+
+        if primary && !ev.alt_key() && ev.shift_key() {
+            match key_name.to_ascii_lowercase().as_str() {
+                "p" => {
+                    if matches!(stage.get_untracked(), Stage::Editor { .. }) {
+                        ev.prevent_default();
+                        toggle_pin();
+                        return;
+                    }
+                }
+                "backspace" => {
+                    if matches!(stage.get_untracked(), Stage::Editor { .. }) {
+                        ev.prevent_default();
+                        delete_current();
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if primary && !ev.alt_key() && !ev.shift_key() {
+            match key_name.to_ascii_lowercase().as_str() {
+                "p" => {
+                    ev.prevent_default();
+                    open_projects_stage();
+                    return;
+                }
+                "n" => {
+                    ev.prevent_default();
+                    let proj = match stage.get_untracked() {
+                        Stage::Projects => project_choices
+                            .get_untracked()
+                            .get(project_cursor.get_untracked())
+                            .and_then(|(p, _, _)| p.clone()),
+                        Stage::Notes(p) => p,
+                        Stage::Editor { from_project, .. } => {
+                            draft_project.get_untracked().or(from_project)
+                        }
+                    };
+                    create_new_in(proj);
+                    return;
+                }
+                "b" => {
+                    if let Stage::Editor { from_project, .. } = stage.get_untracked() {
+                        ev.prevent_default();
+                        open_notes_stage(from_project);
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        match stage.get_untracked() {
+            Stage::Projects => {
+                let len = project_choices.with_untracked(Vec::len);
+                if key_name == "ArrowDown" && len > 0 {
+                    ev.prevent_default();
+                    project_cursor.update(|c| *c = (*c + 1) % len);
+                } else if key_name == "ArrowUp" && len > 0 {
+                    ev.prevent_default();
+                    project_cursor.update(|c| *c = (*c + len - 1) % len);
+                } else if key_name == "Enter" && len > 0 {
+                    ev.prevent_default();
+                    if let Some((proj, _, _)) = project_choices
+                        .get_untracked()
+                        .get(project_cursor.get_untracked())
+                    {
+                        open_notes_stage(proj.clone());
+                    }
+                }
+            }
+            Stage::Notes(proj) => {
+                let len = filtered_notes.with_untracked(Vec::len);
+                if key_name == "ArrowDown" && len > 0 {
+                    ev.prevent_default();
+                    note_cursor.update(|c| *c = (*c + 1) % len);
+                } else if key_name == "ArrowUp" && len > 0 {
+                    ev.prevent_default();
+                    note_cursor.update(|c| *c = (*c + len - 1) % len);
+                } else if key_name == "Enter" {
+                    ev.prevent_default();
+                    if let Some(page) = filtered_notes
+                        .get_untracked()
+                        .get(note_cursor.get_untracked())
+                        .cloned()
+                    {
+                        open_note(page, proj);
+                    } else if len == 0 {
+                        create_new_in(proj);
+                    }
+                } else if key_name == "Backspace" && note_query.get_untracked().is_empty() {
+                    // Empty search + Backspace steps back to Projects.
+                    ev.prevent_default();
+                    open_projects_stage();
+                }
+            }
+            Stage::Editor { .. } => {}
+        }
+    });
+
+    let active_pinned = Signal::derive(move || {
+        let Some(id) = active_editor_id.get() else {
+            return false;
+        };
+        pages.with(|list| {
+            list.iter()
+                .find(|p| p.id == id)
+                .is_some_and(|p| p.pinned_at.is_some())
+        })
+    });
+
+    let hint_key = if os == Os::Macos {
+        key::NOTES_HINT_MAC
+    } else {
+        key::NOTES_HINT_OTHER
+    };
+    let k_new = if os == Os::Macos { "⌘N" } else { "Ctrl+N" };
+    let k_projects = if os == Os::Macos { "⌘P" } else { "Ctrl+P" };
+    let k_back = if os == Os::Macos { "⌘B" } else { "Ctrl+B" };
+    let k_pin = if os == Os::Macos {
+        "⌘⇧P"
+    } else {
+        "Ctrl+⇧+P"
+    };
+    let k_del = if os == Os::Macos {
+        "⌘⇧⌫"
+    } else {
+        "Ctrl+⇧+⌫"
+    };
+
+    view! {
+        <div class="notes-win">
+            <div class="notes-win__panel">
+                {move || match stage.get() {
+                    Stage::Projects => view! {
+                        <div class="notes-win__step">
+                            <div class="notes-win__bar" data-tauri-drag-region="">
+                                <span class="notes-win__crumb">{i18n.text(key::NOTES_PROJECTS_LABEL)}</span>
+                                <div class="notes-win__bar-right">
+                                    <Button on_click=move |()| create_new_in(None)>
+                                        <span>{i18n.text(key::NOTES_NEW)}</span>
+                                        <Kbd keys=caps(&[k_new]) />
+                                    </Button>
+                                    <Button variant=Variant::Quiet on_click=move |()| close_window()>
+                                        <span>{i18n.text(key::COMMON_CLOSE)}</span>
+                                        <Kbd keys=caps(&["Esc"]) />
+                                    </Button>
+                                </div>
+                            </div>
+
+                            <div class="notes-win__search-box">
+                                <input
+                                    node_ref=project_search_ref
+                                    class="notes-win__search-input"
+                                    type="search"
+                                    placeholder=i18n.text(key::NOTES_PROJECTS_LABEL)
+                                    aria-label=i18n.text(key::NOTES_PROJECTS_LABEL)
+                                    use:bind_text=Signal::derive(move || project_query.get())
+                                    on:input=move |ev| {
+                                        project_query.set(event_target_value(&ev));
+                                        project_cursor.set(0);
+                                    }
+                                />
+                            </div>
+
+                            <div class="notes-win__scroll" role="listbox">
+                                {move || {
+                                    let rows = project_choices.get();
+                                    let all_text = i18n.translator().text(key::NOTES_ALL).to_owned();
+                                    view! {
+                                        <div class="notes-win__rows">
+                                            {rows.into_iter().enumerate().map(|(idx, (proj_opt, color, count))| {
+                                                let proj_click = proj_opt.clone();
+                                                let label = proj_opt.unwrap_or_else(|| all_text.clone());
+                                                view! {
+                                                    <button
+                                                        type="button"
+                                                        class="notes-win__row"
+                                                        role="option"
+                                                        aria-selected=move || (project_cursor.get() == idx).to_string()
+                                                        on:mouseenter=move |_| project_cursor.set(idx)
+                                                        on:click=move |_| open_notes_stage(proj_click.clone())
+                                                    >
+                                                        <span class="notes-win__row-main">
+                                                            {color.map(|c| view! {
+                                                                <ProjectDot color=c />
+                                                            })}
+                                                            <span class="notes-win__row-title">{label}</span>
+                                                        </span>
+                                                        <span class="notes-win__row-end">
+                                                            <span class="notes-win__row-count">{count}</span>
+                                                            <Show when=move || project_cursor.get() == idx>
+                                                                <Kbd keys=caps(&["↵"]) />
+                                                            </Show>
+                                                        </span>
+                                                    </button>
+                                                }
+                                            }).collect_view()}
+                                        </div>
+                                    }
+                                }}
+                            </div>
+
+                            <div class="notes-win__footer">
+                                <span class="notes-win__hint">{i18n.text(hint_key)}</span>
+                            </div>
+                        </div>
+                    }.into_any(),
+
+                    Stage::Notes(selected_proj) => {
+                        let proj_for_new = selected_proj.clone();
+                        let proj_for_open = selected_proj.clone();
+                        let heading = selected_proj
+                            .clone()
+                            .unwrap_or_else(|| i18n.translator().text(key::NOTES_ALL).to_owned());
+                        let heading_color = selected_proj
+                            .as_ref()
+                            .and_then(|name| project_colors.get_untracked().get(name).cloned());
+                        view! {
+                            <div class="notes-win__step">
+                                <div class="notes-win__bar" data-tauri-drag-region="">
+                                    <div class="notes-win__bar-left">
+                                        <Button
+                                            variant=Variant::Quiet
+                                            on_click=move |()| open_projects_stage()
+                                        >
+                                            <span>{"← "} {i18n.text(key::INBOX_NAV_PROJECTS)}</span>
+                                            <Kbd keys=caps(&[k_projects]) />
+                                        </Button>
+                                        <span class="notes-win__crumb">
+                                            {heading_color.map(|c| view! {
+                                                <ProjectDot color=c />
+                                            })}
+                                            <span class="notes-win__crumb-text">{heading}</span>
+                                        </span>
+                                    </div>
+                                    <div class="notes-win__bar-right">
+                                        <Button on_click=move |()| create_new_in(proj_for_new.clone())>
+                                            <span>{i18n.text(key::NOTES_NEW)}</span>
+                                            <Kbd keys=caps(&[k_new]) />
+                                        </Button>
+                                        <Button variant=Variant::Quiet on_click=move |()| close_window()>
+                                            <span>{i18n.text(key::COMMON_CLOSE)}</span>
+                                            <Kbd keys=caps(&["Esc"]) />
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                <div class="notes-win__search-box">
+                                    <input
+                                        node_ref=note_search_ref
+                                        class="notes-win__search-input"
+                                        type="search"
+                                        placeholder=i18n.text(key::NOTES_SEARCH)
+                                        aria-label=i18n.text(key::NOTES_SEARCH)
+                                        use:bind_text=Signal::derive(move || note_query.get())
+                                        on:input=move |ev| {
+                                            note_query.set(event_target_value(&ev));
+                                            note_cursor.set(0);
+                                        }
+                                    />
+                                </div>
+
+                                <div class="notes-win__scroll" role="listbox">
+                                    {move || {
+                                        let list = filtered_notes.get();
+                                        let from_proj = proj_for_open.clone();
+                                        if list.is_empty() {
+                                            let create_proj = from_proj.clone();
+                                            view! {
+                                                <div class="notes-win__blank">
+                                                    <p class="notes-win__blank-text">{i18n.text(key::NOTES_EMPTY)}</p>
+                                                    <Button
+                                                        variant=Variant::Primary
+                                                        on_click=move |()| create_new_in(create_proj.clone())
+                                                    >
+                                                        <span>{i18n.text(key::NOTES_NEW)}</span>
+                                                        <Kbd keys=caps(&[k_new]) />
+                                                    </Button>
+                                                </div>
+                                            }.into_any()
+                                        } else {
+                                            let untitled = i18n.translator().text(key::NOTES_UNTITLED).to_owned();
+                                            let colors = project_colors.get();
+                                            view! {
+                                                <div class="notes-win__rows">
+                                                    {list.into_iter().enumerate().map(|(idx, page)| {
+                                                        let page_click = page.clone();
+                                                        let open_from = from_proj.clone();
+                                                        let title_text = if page.title.trim().is_empty() {
+                                                            untitled.clone()
+                                                        } else {
+                                                            page.title.clone()
+                                                        };
+                                                        let preview = excerpt(&page.body);
+                                                        let pinned = page.pinned_at.is_some();
+                                                        let show_proj = from_proj.is_none();
+                                                        let p_name = show_proj.then(|| page.project.clone()).flatten();
+                                                        let p_color = p_name.as_ref().and_then(|n| colors.get(n).cloned());
+                                                        view! {
+                                                            <button
+                                                                type="button"
+                                                                class="notes-win__row notes-win__row--note"
+                                                                role="option"
+                                                                aria-selected=move || (note_cursor.get() == idx).to_string()
+                                                                on:mouseenter=move |_| note_cursor.set(idx)
+                                                                on:click=move |_| open_note(page_click.clone(), open_from.clone())
+                                                            >
+                                                                <div class="notes-win__item-head">
+                                                                    <span class="notes-win__row-title">{title_text}</span>
+                                                                    <span class="notes-win__row-end">
+                                                                        {pinned.then(|| view! {
+                                                                            <span class="notes-win__pin" aria-hidden="true">"★"</span>
+                                                                        })}
+                                                                        <Show when=move || note_cursor.get() == idx>
+                                                                            <Kbd keys=caps(&["↵"]) />
+                                                                        </Show>
+                                                                    </span>
+                                                                </div>
+                                                                {(!preview.is_empty()).then(|| view! {
+                                                                    <div class="notes-win__item-body">{preview}</div>
+                                                                })}
+                                                                {p_name.map(|n| view! {
+                                                                    <div class="notes-win__item-meta">
+                                                                        {p_color.map(|c| view! {
+                                                                            <ProjectDot color=c />
+                                                                        })}
+                                                                        <span>{n}</span>
+                                                                    </div>
+                                                                })}
+                                                            </button>
+                                                        }
+                                                    }).collect_view()}
+                                                </div>
+                                            }.into_any()
+                                        }
+                                    }}
+                                </div>
+
+                                <div class="notes-win__footer">
+                                    <span class="notes-win__hint">{i18n.text(hint_key)}</span>
+                                </div>
+                            </div>
+                        }.into_any()
+                    }
+
+                    Stage::Editor { from_project, .. } => {
+                        let back_proj = from_project.clone();
+                        let back_label = from_project
+                            .clone()
+                            .unwrap_or_else(|| i18n.translator().text(key::NOTES_ALL).to_owned());
+                        let back_color = from_project
+                            .as_ref()
+                            .and_then(|name| project_colors.get_untracked().get(name).cloned());
+                        view! {
+                            <div class="notes-win__step">
+                                <div class="notes-win__bar" data-tauri-drag-region="">
+                                    <div class="notes-win__bar-left">
+                                        <Button
+                                            variant=Variant::Quiet
+                                            on_click=move |()| open_notes_stage(back_proj.clone())
+                                        >
+                                            <span>{"← "}</span>
+                                            {back_color.map(|c| view! { <ProjectDot color=c /> })}
+                                            <span class="notes-win__crumb-text">{back_label}</span>
+                                            <Kbd keys=caps(&[k_back]) />
+                                        </Button>
+                                    </div>
+                                    <div class="notes-win__bar-right">
+                                        <Button variant=Variant::Quiet on_click=move |()| toggle_pin()>
+                                            <span>
+                                                {move || if active_pinned.get() {
+                                                    i18n.text(key::NOTES_UNPIN)
+                                                } else {
+                                                    i18n.text(key::NOTES_PIN)
+                                                }}
+                                            </span>
+                                            <Kbd keys=caps(&[k_pin]) />
+                                        </Button>
+                                        <Button variant=Variant::Quiet on_click=move |()| delete_current()>
+                                            <span>{i18n.text(key::NOTES_DELETE)}</span>
+                                            <Kbd keys=caps(&[k_del]) />
+                                        </Button>
+                                        <Button variant=Variant::Quiet on_click=move |()| close_window()>
+                                            <span>{i18n.text(key::COMMON_CLOSE)}</span>
+                                            <Kbd keys=caps(&["Esc"]) />
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                {move || error.get().map(|msg| view! {
+                                    <p class="status notes-win__error" data-state="error" role="alert">{msg}</p>
+                                })}
+
+                                <div class="notes-win__canvas">
+                                    <input
+                                        node_ref=title_ref
+                                        class="notes-win__title"
+                                        placeholder=i18n.text(key::NOTES_TITLE_PLACEHOLDER)
+                                        aria-label=i18n.text(key::NOTES_TITLE_PLACEHOLDER)
+                                        use:bind_text=Signal::derive(move || draft_title.get())
+                                        on:input=move |ev| {
+                                            draft_title.set(event_target_value(&ev));
+                                            schedule_save();
+                                        }
+                                        on:keydown=move |ev: web_sys::KeyboardEvent| {
+                                            if ev.key() == "Enter" && !ev.is_composing() {
+                                                ev.prevent_default();
+                                                if let Some(el) = body_ref.get() {
+                                                    let _ = el.focus();
+                                                }
+                                            }
+                                        }
+                                    />
+                                    <textarea
+                                        node_ref=body_ref
+                                        class="notes-win__body"
+                                        placeholder=i18n.text(key::NOTES_BODY_PLACEHOLDER)
+                                        aria-label=i18n.text(key::NOTES_BODY_PLACEHOLDER)
+                                        use:bind_text=Signal::derive(move || draft_body.get())
+                                        on:input=move |ev| {
+                                            draft_body.set(event_target_value(&ev));
+                                            schedule_save();
+                                        }
+                                        on:blur=move |_| flush_save()
+                                    />
+                                </div>
+
+                                <div class="notes-win__footer notes-win__footer--split">
+                                    <span class="notes-win__status">
+                                        {move || if saving.get() {
+                                            i18n.text(key::NOTES_SAVING)
+                                        } else if dirty.get() {
+                                            i18n.text(key::NOTES_UNSAVED)
+                                        } else {
+                                            i18n.text(key::NOTES_SAVED)
+                                        }}
+                                    </span>
+                                    <span class="notes-win__hint">{i18n.text(hint_key)}</span>
+                                </div>
+                            </div>
+                        }.into_any()
+                    }
+                }}
+            </div>
+        </div>
+    }
+}

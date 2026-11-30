@@ -22,6 +22,8 @@
     "inbox_help": "Opens this window on the Inbox.",
     "today": "Today shortcut",
     "today_help": "Opens a small window with today's notes and how many are done.",
+    "notes": "Project notes shortcut",
+    "notes_help": "Opens the floating project notes window and restores the last note you closed.",
     "restore_default": "Restore default",
     "none": "No shortcut set.",
     "inactive": "Not active. {reason}",

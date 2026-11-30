@@ -2,11 +2,13 @@
 //! button, and keyboard arrow navigation.
 
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use posthaste_i18n::{key, Key};
 use wasm_bindgen::JsCast;
 
 use super::Main;
 use crate::components::{Icon, IconButton, IconName, Kbd, ProjectDot};
+use crate::ipc::api;
 use crate::logic::inbox::View;
 use crate::logic::shortcut::mod_cap;
 
@@ -159,6 +161,21 @@ pub(super) fn Sidebar(
             </div>
             <nav class="nav" aria-label=i18n.text(key::INBOX_SECTIONS)>
                 {View::LISTS.into_iter().map(nav_item).collect_view()}
+                <button
+                    type="button"
+                    class="nav__item"
+                    data-collapsed=move || sidebar_collapsed.get().then_some("")
+                    aria-label=move || sidebar_collapsed.get().then(|| i18n.translator().text(key::NOTES_TITLE).to_owned())
+                    title=move || sidebar_collapsed.get().then(|| i18n.translator().text(key::NOTES_TITLE).to_owned())
+                    on:click=move |_| {
+                        spawn_local(async move {
+                            let _ = api::notes_open().await;
+                        });
+                    }
+                >
+                    <Icon name=IconName::Lines />
+                    <span class="nav__label">{i18n.text(key::NOTES_TITLE)}</span>
+                </button>
             </nav>
             <div class="sidebar__projects-wrap">
                 <div class="sidebar__group-header">

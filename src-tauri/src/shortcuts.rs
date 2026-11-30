@@ -18,6 +18,7 @@ enum Action {
     Capture,
     Inbox,
     Today,
+    Notes,
 }
 
 fn register(app: &AppHandle, accelerator: &str, action: Action) -> ShortcutStatus {
@@ -45,6 +46,7 @@ fn register(app: &AppHandle, accelerator: &str, action: Action) -> ShortcutStatu
                     Action::Capture => windows::toggle_capture(app),
                     Action::Inbox => windows::show_main(app, Some("inbox")),
                     Action::Today => windows::toggle_today(app),
+                    Action::Notes => windows::toggle_notes(app),
                 }
             }
         });
@@ -84,10 +86,17 @@ pub fn apply(app: &AppHandle, settings: &Settings) -> ShortcutReport {
         (settings.inbox_shortcut.as_str(), "inbox"),
     ];
     let today = register_next(app, &settings.today_shortcut, &inbox_taken, Action::Today);
+    let today_taken = [
+        (settings.capture_shortcut.as_str(), "capture"),
+        (settings.inbox_shortcut.as_str(), "inbox"),
+        (settings.today_shortcut.as_str(), "today"),
+    ];
+    let notes = register_next(app, &settings.notes_shortcut, &today_taken, Action::Notes);
     ShortcutReport {
         capture,
         inbox,
         today,
+        notes,
         limitation: (posthaste_platform::session() == Session::Wayland)
             .then(|| WAYLAND_NOTE.to_string()),
     }

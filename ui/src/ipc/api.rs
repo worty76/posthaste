@@ -5,9 +5,9 @@
 use posthaste_model::{
     AiOverview, AppInfo, AssetRef, AttachReport, Attachment, CommandError, Counts, DataInfo,
     DayMark, DetailsFrom, DetailsTarget, Draft, Glance, ImportReport, LookFilePreview, LookSummary,
-    NewStep, Note, NoteDetail, NoteQuery, Project, ResolvedLook, ResolvedScene, SceneEdit,
-    Settings, SettingsState, Status, Step, SyncDevice, SyncStatus, ThemeEdit, TrashedNote,
-    UpdateInfo,
+    NewStep, Note, NoteDetail, NoteQuery, Page, PagesSnapshot, Project, ResolvedLook,
+    ResolvedScene, SceneEdit, Settings, SettingsState, Status, Step, SyncDevice, SyncStatus,
+    ThemeEdit, TrashedNote, UpdateInfo,
 };
 use serde::de::IgnoredAny;
 use serde::Serialize;
@@ -832,4 +832,95 @@ pub async fn sync_pair_nearby(device_id: &str) -> Response<()> {
 
 pub async fn sync_pair_respond(id: &str, accept: bool) -> Response<()> {
     invoke("sync_pair_respond", &SyncPairRespond { id, accept }).await
+}
+
+// ---- project notes (pages) -------------------------------------------------
+
+#[derive(Serialize)]
+struct PagesQuery<'a> {
+    project: Option<&'a str>,
+    search: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct PageCreate<'a> {
+    title: &'a str,
+    body: &'a str,
+    project: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct PageUpdate<'a> {
+    id: &'a str,
+    title: &'a str,
+    body: &'a str,
+    project: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct PageSetPinned<'a> {
+    id: &'a str,
+    pinned: bool,
+}
+
+#[derive(Serialize)]
+struct PageSetLast<'a> {
+    id: Option<&'a str>,
+}
+
+pub async fn pages_snapshot(
+    project: Option<&str>,
+    search: Option<&str>,
+) -> Response<PagesSnapshot> {
+    invoke("pages_snapshot", &PagesQuery { project, search }).await
+}
+
+pub async fn page_create(title: &str, body: &str, project: Option<&str>) -> Response<Page> {
+    invoke(
+        "page_create",
+        &PageCreate {
+            title,
+            body,
+            project,
+        },
+    )
+    .await
+}
+
+pub async fn page_update(
+    id: &str,
+    title: &str,
+    body: &str,
+    project: Option<&str>,
+) -> Response<Page> {
+    invoke(
+        "page_update",
+        &PageUpdate {
+            id,
+            title,
+            body,
+            project,
+        },
+    )
+    .await
+}
+
+pub async fn page_set_pinned(id: &str, pinned: bool) -> Response<Page> {
+    invoke("page_set_pinned", &PageSetPinned { id, pinned }).await
+}
+
+pub async fn page_delete(id: &str) -> Response<()> {
+    invoke("page_delete", &ById { id }).await
+}
+
+pub async fn page_set_last(id: Option<&str>) -> Response<()> {
+    invoke("page_set_last", &PageSetLast { id }).await
+}
+
+pub async fn notes_dismiss() -> Response<()> {
+    invoke("notes_dismiss", &NoArgs {}).await
+}
+
+pub async fn notes_open() -> Response<()> {
+    invoke("notes_open", &NoArgs {}).await
 }

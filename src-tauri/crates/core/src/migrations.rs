@@ -65,6 +65,10 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 12,
         sql: include_str!("../migrations/0012_query_indexes.sql"),
     },
+    Migration {
+        version: 13,
+        sql: include_str!("../migrations/0013_pages.sql"),
+    },
 ];
 
 pub fn schema_version(conn: &Connection) -> Result<i64> {
