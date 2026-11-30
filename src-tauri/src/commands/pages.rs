@@ -30,8 +30,10 @@ pub fn page_create(
     title: String,
     body: String,
     project: Option<String>,
+    category: Option<String>,
 ) -> AppResult<Page> {
-    let page = state.with_db(|db| db.create_page(&title, &body, project.as_deref()))?;
+    let page = state
+        .with_db(|db| db.create_page(&title, &body, project.as_deref(), category.as_deref()))?;
     let _ = app.emit("pages-changed", ());
     Ok(page)
 }
@@ -44,8 +46,11 @@ pub fn page_update(
     title: String,
     body: String,
     project: Option<String>,
+    category: Option<String>,
 ) -> AppResult<Page> {
-    let page = state.with_db(|db| db.update_page(&id, &title, &body, project.as_deref()))?;
+    let page = state.with_db(|db| {
+        db.update_page(&id, &title, &body, project.as_deref(), category.as_deref())
+    })?;
     let _ = app.emit("pages-changed", ());
     Ok(page)
 }
@@ -83,5 +88,11 @@ pub fn notes_dismiss(app: AppHandle) -> AppResult<()> {
 #[tauri::command]
 pub fn notes_open(app: AppHandle) -> AppResult<()> {
     windows::show_notes(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn notes_set_compact(app: AppHandle, compact: bool) -> AppResult<()> {
+    windows::set_notes_compact(&app, compact);
     Ok(())
 }

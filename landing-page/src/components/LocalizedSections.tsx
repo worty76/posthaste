@@ -24,7 +24,14 @@ export function SiteHeader({ stars }: { stars: number | null }) {
         Posthaste
       </a>
       <nav className="head__nav" aria-label="Sections">
-        {storyVisible() && <a href="/story/">{copy.nav.why}</a>}
+        <a
+          className="head__donate"
+          href={PRODUCT.supportUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span className="head__donate-text">{copy.nav.donate}</span>
+        </a>
         <a href="#features">{copy.nav.features}</a>
         <a href="#looks">{copy.nav.looks}</a>
         <a href="#compare">{copy.nav.compare}</a>

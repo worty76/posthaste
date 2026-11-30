@@ -19,6 +19,8 @@
   "delete": "Eliminar",
   "title_placeholder": "Nota sin título",
   "body_placeholder": "Escribe lo que quieras…",
+  "category_placeholder": "Categoría (p. ej. Idea, Spec, Reunión…)",
+  "category_filter": "Filtrar por categoría",
   "hint_mac": "⌘N nueva · ⌘P proyecto · ⌘B lista · Esc cerrar",
   "hint_other": "Ctrl+N nueva · Ctrl+P proyecto · Ctrl+B lista · Esc cerrar"
 }

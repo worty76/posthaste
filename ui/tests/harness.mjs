@@ -762,7 +762,7 @@ export async function open({
           pages: store.pages ?? [],
           last_page_id: store.lastPageId ?? null,
         }),
-        page_create: ({ title, body, project }) => {
+        page_create: ({ title, body, project, category }) => {
           const list = (store.pages ??= []);
           const now = Date.now();
           const page = {
@@ -770,6 +770,7 @@ export async function open({
             title: title ?? "",
             body: body ?? "",
             project: project ?? null,
+            category: category ?? null,
             pinned_at: null,
             created_at: now,
             updated_at: now,
@@ -779,7 +780,7 @@ export async function open({
           mock.emit("pages-changed");
           return page;
         },
-        page_update: ({ id, title, body, project }) => {
+        page_update: ({ id, title, body, project, category }) => {
           const list = (store.pages ??= []);
           const found = list.find((p) => p.id === id);
           if (!found) {
@@ -788,6 +789,7 @@ export async function open({
           found.title = title ?? "";
           found.body = body ?? "";
           found.project = project ?? null;
+          found.category = category ?? null;
           found.updated_at = Date.now();
           mock.emit("pages-changed");
           return { ...found };
@@ -814,6 +816,7 @@ export async function open({
         },
         notes_dismiss: () => null,
         notes_open: () => null,
+        notes_set_compact: () => null,
         steps_add: ({ noteId, after, lines }) => {
           const list = (store.steps[noteId] ??= []);
           let rank = after ? (list.find((st) => st.id === after)?.rank ?? "") : "";

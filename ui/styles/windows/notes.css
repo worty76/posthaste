@@ -102,6 +102,67 @@ html.is-macos.is-notes[data-glass="true"] .notes-win__panel {
   border-bottom: 1px solid var(--border);
 }
 
+.notes-win__cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.notes-win__cat-chip {
+  padding: 2px var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  cursor: pointer;
+  transition:
+    background var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
+}
+.notes-win__cat-chip:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-win__cat-chip[aria-selected="true"] {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.notes-win__cat-badge {
+  padding: 1px var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--t-xs);
+  line-height: var(--lh-tight);
+  flex-shrink: 0;
+}
+
+.notes-win__cat-row {
+  display: flex;
+  align-items: center;
+}
+
+.notes-win__cat-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: var(--t-xs);
+  outline: none;
+}
+.notes-win__cat-input:focus {
+  color: var(--text);
+}
+
 .notes-win__search-input {
   width: 100%;
   border: 0;

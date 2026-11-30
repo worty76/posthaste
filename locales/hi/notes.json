@@ -19,6 +19,8 @@
   "delete": "हटाएँ",
   "title_placeholder": "बिना शीर्षक का नोट",
   "body_placeholder": "कुछ भी लिखें…",
+  "category_placeholder": "श्रेणी (जैसे Idea, Spec, Meeting…)",
+  "category_filter": "श्रेणी के अनुसार फ़िल्टर करें",
   "hint_mac": "⌘N नया · ⌘P प्रोजेक्ट · ⌘B सूची · Esc बंद करें",
   "hint_other": "Ctrl+N नया · Ctrl+P प्रोजेक्ट · Ctrl+B सूची · Esc बंद करें"
 }

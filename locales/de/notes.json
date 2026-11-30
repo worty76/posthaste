@@ -19,6 +19,8 @@
   "delete": "Löschen",
   "title_placeholder": "Unbenannte Notiz",
   "body_placeholder": "Schreib etwas…",
+  "category_placeholder": "Kategorie (z. B. Idee, Spez, Meeting…)",
+  "category_filter": "Nach Kategorie filtern",
   "hint_mac": "⌘N neu · ⌘P Projekt · ⌘B Liste · Esc schließen",
   "hint_other": "Ctrl+N neu · Ctrl+P Projekt · Ctrl+B Liste · Esc schließen"
 }
