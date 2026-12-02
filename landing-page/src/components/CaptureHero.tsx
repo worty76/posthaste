@@ -156,8 +156,9 @@ export function CaptureHero() {
       <ol className="stack" aria-label="Notes you saved in this demo">
         {stack.length === 0 ? (
           <li className="stack__empty">
-            This is a demo: nothing here is stored or sent. In the app, a shortcut opens this window
-            from anywhere and Enter writes the note to a file on your computer.
+            {lang === "vi"
+              ? "Bản dùng thử: không lưu hay gửi đi đâu. Nhấn Enter để thử ngay."
+              : "Live demo: nothing is stored or sent. Press Enter to try it."}
           </li>
         ) : (
           stack.map((n) => (

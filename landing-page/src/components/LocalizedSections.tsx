@@ -2,13 +2,11 @@
 
 import { ChatIcon, GitHubMark } from "./icons";
 import { CaptureHero } from "./CaptureHero";
-import { ContrastToy } from "./ContrastToy";
 import { Downloads } from "./Downloads";
 import { HeroActions } from "./HeroActions";
 import { KeyboardBackdrop } from "./KeyboardBackdrop";
 import { LangToggle } from "./LangToggle";
-import { LookTiles } from "./LookTiles";
-import { ShareCodeRow } from "./ShareCodeRow";
+import { LookStudio } from "./LookStudio";
 import { useSite } from "./SiteState";
 import { StarChip } from "./StarChip";
 import { StoryHeroLink } from "./StoryLinks";
@@ -52,7 +50,7 @@ export function SiteHeader({ stars }: { stars: number | null }) {
 }
 
 /** Where each hero fact links, in the same order as the words in i18n. */
-const FACT_ANCHORS = ["#free", "#features", "#features", "#local", "#looks", "#ai", "#features"];
+const FACT_ANCHORS = ["#free", "#local", "#features", "#looks", "#features"];
 
 export function HeroSection({ downloads }: { downloads: Record<Platform, Download | null> }) {
   const { copy } = useSite();
@@ -74,7 +72,7 @@ export function HeroSection({ downloads }: { downloads: Record<Platform, Downloa
         </h1>
         <div className="hero__side">
           <p className="hero__sub">{copy.hero.sub1}</p>
-          <p className="hero__sub">{copy.hero.sub2}</p>
+          {copy.hero.sub2 && <p className="hero__sub">{copy.hero.sub2}</p>}
           {copy.hero.sub3 && <p className="hero__sub">{copy.hero.sub3}</p>}
           <noscript>
             <p className="hero__sub">Turn on JavaScript to try the box below.</p>
@@ -104,18 +102,7 @@ export function LooksSection() {
         {copy.looks.heading}
       </h2>
       <p className="looks__lede">{copy.looks.lede}</p>
-      <LookTiles />
-      <div className="looks__tools">
-        <div>
-          <h3 className="h3">{copy.looks.makeOwn}</h3>
-          <p className="quiet">{copy.looks.makeOwnHelp}</p>
-          <ContrastToy />
-        </div>
-        <div>
-          <h3 className="h3">{copy.looks.share}</h3>
-          <ShareCodeRow />
-        </div>
-      </div>
+      <LookStudio />
     </section>
   );
 }

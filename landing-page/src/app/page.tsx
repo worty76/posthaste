@@ -11,7 +11,6 @@ import {
   LooksSection,
   SiteHeader,
 } from "@/components/LocalizedSections";
-import { Moments } from "@/components/Moments";
 import { ReleaseBanner } from "@/components/ReleaseBanner";
 import { ScrollChoreography } from "@/components/ScrollChoreography";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -100,7 +99,6 @@ export default async function Page() {
 
       <main>
         <HeroSection downloads={release.downloads} />
-        <Moments />
         <Features />
         <DemoVideo />
         <LooksSection />

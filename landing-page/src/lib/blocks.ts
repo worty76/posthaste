@@ -3,7 +3,8 @@
 
 import type { Lang } from "./i18n";
 
-export type BlockId = "capture" | "inbox" | "details" | "undo" | "looks" | "ai" | "keys";
+export type BlockId =
+  "capture" | "inbox" | "runbooks" | "focus" | "palette" | "details" | "undo" | "ai" | "keys";
 
 export interface Block {
   id: BlockId;
@@ -12,6 +13,11 @@ export interface Block {
 }
 
 export const BLOCKS: Block[] = [
+  {
+    id: "runbooks",
+    title: "Project notes & runbooks",
+    fact: "Floating docs per project. Filter by category, paste screenshots inline, and copy auto-formatted shell commands in one click.",
+  },
   {
     id: "capture",
     title: "Capture in a second",
@@ -23,9 +29,19 @@ export const BLOCKS: Block[] = [
     fact: "Organize by project or day. Type any word to find it.",
   },
   {
+    id: "focus",
+    title: "Floating Focus pill",
+    fact: "Press F on any note to keep it quietly in view with step progress and one-click done.",
+  },
+  {
+    id: "palette",
+    title: "Command Palette",
+    fact: "Press ⌘K in the inbox to jump to any view, project, look, or action in a few keystrokes.",
+  },
+  {
     id: "details",
     title: "Steps, details & files",
-    fact: "Break notes into steps, add notes, and attach files — saved as you type.",
+    fact: "Break notes into steps, add notes, and attach files. Saved as you type.",
   },
   {
     id: "undo",
@@ -35,12 +51,7 @@ export const BLOCKS: Block[] = [
   {
     id: "ai",
     title: "Optional AI polish",
-    fact: "Turn rough notes into clear sentences — only when you click.",
-  },
-  {
-    id: "looks",
-    title: "Make it yours",
-    fact: "Six built-in themes or craft your own colors. Press 1–6 to try.",
+    fact: "Turn rough notes into clear sentences, only when you click.",
   },
   {
     id: "keys",
@@ -53,6 +64,11 @@ export const BLOCKS_BY_LANG: Record<Lang, Block[]> = {
   en: BLOCKS,
   vi: [
     {
+      id: "runbooks",
+      title: "Ghi chú dự án & runbook",
+      fact: "Cửa sổ nổi riêng theo dự án. Lọc danh mục, dán ảnh trực tiếp và sao chép lệnh shell tự định dạng trong một chạm.",
+    },
+    {
       id: "capture",
       title: "Ghi nhanh trong tích tắc",
       fact: "Một phím tắt trên mọi ứng dụng. Gõ, nhấn Enter, quay lại việc.",
@@ -63,9 +79,19 @@ export const BLOCKS_BY_LANG: Record<Lang, Block[]> = {
       fact: "Nhóm theo dự án hoặc ngày. Gõ vài chữ là thấy ngay.",
     },
     {
+      id: "focus",
+      title: "Thanh Tập trung nổi",
+      fact: "Nhấn F ở bất kỳ ghi chú nào để ghim lên màn hình, kèm tiến độ bước và đánh dấu xong một chạm.",
+    },
+    {
+      id: "palette",
+      title: "Bảng lệnh nhanh",
+      fact: "Nhấn ⌘K trong hộp thư để nhảy tới mọi mục, dự án, giao diện hoặc thao tác chỉ bằng vài phím.",
+    },
+    {
       id: "details",
       title: "Các bước, chi tiết & tệp",
-      fact: "Chia nhỏ các bước, viết mô tả và đính kèm tệp — tự lưu khi gõ.",
+      fact: "Chia nhỏ các bước, viết mô tả và đính kèm tệp. Tự lưu khi gõ.",
     },
     {
       id: "undo",
@@ -75,12 +101,7 @@ export const BLOCKS_BY_LANG: Record<Lang, Block[]> = {
     {
       id: "ai",
       title: "AI chỉnh câu chữ",
-      fact: "Biến ghi chú vội thành câu rõ ràng — tùy chọn, chỉ chạy khi bấm.",
-    },
-    {
-      id: "looks",
-      title: "Đẹp theo gu của bạn",
-      fact: "6 giao diện có sẵn hoặc tự phối màu. Nhấn 1–6 để thử ngay.",
+      fact: "Biến ghi chú vội thành câu rõ ràng. Tùy chọn, chỉ chạy khi bấm.",
     },
     {
       id: "keys",

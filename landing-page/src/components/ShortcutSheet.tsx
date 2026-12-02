@@ -38,6 +38,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ["Edit / Details", () => ["E", "O"]],
       ["Done / Later", () => ["X", "L"]],
       ["Focus pill", () => ["F"]],
+      ["Command palette", (os) => [mod(os), "K"]],
       ["Set project", () => ["P"]],
       ["Search", () => ["/"]],
       ["All shortcuts", () => ["?"]],

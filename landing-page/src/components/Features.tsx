@@ -1,5 +1,6 @@
 "use client";
 
+import { CommandPaletteDemo, FocusPillDemo, RunbooksDemo } from "./FeatureShowcaseDemos";
 import { AiPolishDemo, CaptureMini, DetailsDemo, InboxDemo, UndoDemo } from "./MiniDemos";
 import { ShortcutSheet } from "./ShortcutSheet";
 import { useSite } from "./SiteState";
@@ -14,15 +15,12 @@ export function Features() {
   const demos: Partial<Record<BlockId, React.ReactNode>> = {
     capture: <CaptureMini />,
     inbox: <InboxDemo />,
+    runbooks: <RunbooksDemo />,
+    focus: <FocusPillDemo />,
+    palette: <CommandPaletteDemo />,
     details: <DetailsDemo />,
     undo: <UndoDemo />,
     ai: <AiPolishDemo />,
-    looks: (
-      <p className="mini mini--looks">
-        <a href="#looks">{copy.features.looksLink}</a>
-        {copy.features.looksTail}
-      </p>
-    ),
     keys: <ShortcutSheet />,
   };
 
